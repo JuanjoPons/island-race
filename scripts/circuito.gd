@@ -531,7 +531,15 @@ func _decorado() -> void:
 	var sv: Array[Transform3D] = []
 	for i in 26:
 		sv.append(_sitio(17.0, 36.0, 0.95, 1.1, 0.0))
-	_repartir(va.malla(mat), sv)
+	if Detalle.activo:
+		for k in 2:
+			var nom: String = ["vaca_a", "vaca_b"][k]
+			var parte: Array[Transform3D] = []
+			for i in range(k, sv.size(), 2):
+				parte.append(sv[i])
+			Detalle.repartir(self, Detalle.decorado(nom), Detalle.decorado(nom + "_lejos"), parte, 70.0, 420.0)
+	else:
+		_repartir(va.malla(mat), sv)
 	_casas(mat)
 
 func _casas(mat: Material) -> void:
@@ -551,7 +559,7 @@ func _casas(mat: Material) -> void:
 			if x != 0.0:
 				b.caja(Vector3(x, 1.4, lado * 4.0), Vector3(1.0, 1.4, 0.12), Color("2f6b4f"))
 		b.caja(Vector3(0, 0.9, lado * 4.0), Vector3(1.5, 2.6, 0.12), Color("5a3f2b"))
-	var casa := b.malla(mat)
+	var casa: Mesh = Detalle.decorado("casa") if Detalle.activo else b.malla(mat)
 	for d in [[Vector2(-18, 205), 0.1], [Vector2(120, 100), 2.8], [Vector2(-60, -80), 1.2], [Vector2(120, -105), 0.4]]:
 		var mi := _pon(casa, null)
 		mi.material_override = null
@@ -562,7 +570,7 @@ func _casas(mat: Material) -> void:
 	for k in 5:
 		var r := 6.4 - k * 0.55
 		t.tubo(Vector3(0, k * 1.2 - 0.6, 0), Vector3(0, k * 1.2 + 0.62, 0), r, r - 0.35, Color("a99d86").darkened(0.06 * (k % 2)), 13)
-	var tl := _pon(t.malla(mat), null)
+	var tl := _pon(Detalle.decorado("talayot") if Detalle.activo else t.malla(mat), null)
 	tl.material_override = null
 	tl.position = Vector3(-170, altura(-170, -10), -10)
 
@@ -573,7 +581,7 @@ func _elementos_pista() -> void:
 	paja.tubo(Vector3(-0.62, 0.62, 0), Vector3(0.62, 0.62, 0), 0.45, 0.45, Color("c19a3f"), 10)
 	var roca := ConstructorMalla.new()
 	roca.bola(Vector3(0, 0.35, 0), Vector3(1.0, 0.8, 0.9), Color("b3a78f"), 14, 0.2, 5, 7)
-	var m_paja := paja.malla(Detalle.pieza(_tex_ruido, "hierbas_alb", 0.9, 0.8, 0.95) if Detalle.activo else mat)
+	var m_paja: Mesh = Detalle.decorado("bala") if Detalle.activo else paja.malla(mat)
 	var m_roca: Mesh = Detalle.malla("piedra_2") if Detalle.activo else roca.malla(mat)
 	for o in OBSTACULOS:
 		var i := int(o[0] * n)
@@ -591,6 +599,13 @@ func _elementos_pista() -> void:
 	# Banderas de los puntos de control
 	for k in range(1, Ajustes.CONTROLES_POR_VUELTA):
 		var i := int(float(k) / Ajustes.CONTROLES_POR_VUELTA * n)
+		if Detalle.activo:
+			for l in [-1.0, 1.0]:
+				var v := _pon(Detalle.decorado("bandera"), null)
+				v.material_override = null
+				v.position = punto(i, l * 7.4)
+				v.rotation.y = rumbo(i) + (0.0 if l > 0.0 else PI)
+			continue
 		var ba := ConstructorMalla.new()
 		for l in [-1.0, 1.0]:
 			ba.tubo(Vector3(l * 7.2, -0.3, 0), Vector3(l * 7.2, 4.4, 0), 0.07, 0.05, Color("eeeae0"))
@@ -601,6 +616,8 @@ func _elementos_pista() -> void:
 		mi.rotation.y = rumbo(i)
 	_salida(mat)
 	_paneles(mat)
+	if Detalle.activo:
+		_barreras()
 
 ## Aro de turbo: se atraviesa. El violeta no se usa en nada más del circuito.
 func _aro_turbo(i: int, l: float) -> void:
@@ -667,6 +684,18 @@ func _aro_turbo(i: int, l: float) -> void:
 	aro.add_child(t)
 	bidones.append(aro)
 
+## Barreras de acebuche al final de algunos tramos de pared
+func _barreras() -> void:
+	for q in [[0.115, -1.0], [0.345, 1.0], [0.64, -1.0], [0.85, 1.0]]:
+		var i := int(q[0] * n) + 1
+		var b := _pon(Detalle.decorado("barrera"), null)
+		b.material_override = null
+		b.position = punto(i, q[1] * Ajustes.DIST_MURO)
+		b.rotation.y = rumbo(i) + PI * 0.5
+		for d: float in [-1.8, -0.9, 0.0, 0.9, 1.8]:
+			var c := b.position + b.basis.x * d
+			choques.append(Vector3(c.x, c.z, 0.3))
+
 func _salida(mat: Material) -> void:
 	var a := ConstructorMalla.new()
 	var graf := Color("24292d")
@@ -678,7 +707,12 @@ func _salida(mat: Material) -> void:
 	for i in 12:
 		for j in 2:
 			a.caja(Vector3(-5.5 + i, 0.03, -0.5 + j), Vector3(1, 0.06, 1), Color("f3efe6") if (i + j) % 2 else graf)
-	var mi := _pon(a.malla(mat), null)
+	var mi := _pon(Detalle.decorado("arco") if Detalle.activo else a.malla(mat), null)
+	if Detalle.activo:
+		var li := _pon(Detalle.decorado("linea"), null)
+		li.material_override = null
+		li.position = punto(0, 0)
+		li.rotation.y = rumbo(0)
 	mi.material_override = null
 	mi.position = punto(0, 0)
 	mi.rotation.y = rumbo(0)
@@ -707,7 +741,7 @@ func _paneles(mat: Material) -> void:
 			p.caja(Vector3(0, 1.45, 0), Vector3(1.7, 0.95, 0.08), Color("ff7a1a"))
 			for y in [-1.0, 1.0]:
 				p.caja(Vector3(sentido * 0.06, 1.45 + y * 0.15, 0.05), Vector3(0.62, 0.16, 0.05), Color("fff6e6"), Basis(Vector3.BACK, -sentido * y * 0.75))
-			var mi := _pon(p.malla(mat), null)
+			var mi := _pon(Detalle.decorado("panel_d" if sentido > 0.0 else "panel_i") if Detalle.activo else p.malla(mat), null)
 			mi.material_override = null
 			mi.position = punto(i, lado * 7.9)
 			mi.rotation.y = rumbo(i - 5)

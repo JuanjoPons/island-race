@@ -79,9 +79,13 @@ func _ready() -> void:
 	ui.ir_al_menu.connect(menu.bind(2))
 	ui.opciones.connect(_guardar_opciones)
 	coche.impacto.connect(func(f): sonido.golpe(f); _temblor = minf(f * 0.03, 0.4))
-	coche.bidon_recogido.connect(func(): sonido.toque(1.5); ui.aviso(Textos.t("bidon"), 2.0, Interfaz.VIOLETA))
-	coche.averiado.connect(func(): _preguntar("averia"))
-	coche.reparado.connect(func(): ui.aviso(Textos.t("reparado"), 1.5, Color("9be36b")))
+	coche.bidon_recogido.connect(func(): sonido.toca("recoge"); ui.aviso(Textos.t("bidon"), 2.0, Interfaz.VIOLETA))
+	coche.averiado.connect(func(): sonido.toca("averia", -3.0); _preguntar("averia"))
+	coche.aterriza.connect(func(f): sonido.toca("salto", clampf(-14.0 + f, -12.0, -2.0), randf_range(0.9, 1.1)))
+	coche.turbo_encendido.connect(func(): sonido.toca("turbo", -2.0))
+	ui.pulsado.connect(func(): sonido.toca("boton", -8.0))
+	ui.cambiar_sonido.connect(_cambiar_sonido)
+	coche.reparado.connect(func(): sonido.toca("taller", -5.0); ui.aviso(Textos.t("reparado"), 1.5, Color("9be36b")))
 	coche.fuera_de_pista.connect(func(): _preguntar("fuera"))
 	menu()
 	_buscar_hoja()
@@ -308,8 +312,12 @@ func _unhandled_input(e: InputEvent) -> void:
 			if estado == CARRERA and not ui.reto.activo:
 				coche.pedir_rescate()
 		KEY_M:
-			sonido.activo = not sonido.activo
-			_guardar_opciones()
+			_cambiar_sonido()
+
+func _cambiar_sonido() -> void:
+	sonido.cambiar_modo()
+	ui.modo_sonido(sonido.modo)
+	_guardar_opciones()
 
 func _tecla(teclas: Array) -> float:
 	for t in teclas:
@@ -326,14 +334,14 @@ func _physics_process(dt: float) -> void:
 			var antes := ceili(_cuenta)
 			_cuenta -= dt
 			if ceili(_cuenta) != antes and _cuenta > 0.0:
-				sonido.toque(1.0)
+				sonido.toca("semaforo")
 			ui.cuenta(str(ceili(_cuenta)) if _cuenta <= 3.0 else "")
 			coche.paso(dt, 0, 0, 0)
 			fantasma.mostrar(0.0)
 			if _cuenta <= 0.0:
 				estado = CARRERA
 				coche.bloqueado = false
-				sonido.toque(2.0)
+				sonido.toca("salida")
 				ui.cuenta(Textos.t("ya"))
 		CARRERA:
 			gas = _tecla([KEY_UP, KEY_W])
@@ -372,7 +380,9 @@ func _physics_process(dt: float) -> void:
 			coche.paso(dt, 0.0, 0.25, o[2])
 	if estado != CARGA and estado != MENU:
 		ui.pintar(clampi(floori(coche.avance / circuito.largo) + 1, 1, Ajustes.VUELTAS), tiempo, coche)
-	sonido.motor(absf(coche.rapidez()) if estado == CARRERA else 0.0, gas, estado == CARRERA or estado == CUENTA)
+	var leyendo: bool = ui.reto.activo or estado == PAUSA or estado == INCIDENCIA
+	sonido.mezclar(get_physics_process_delta_time(), coche, 1.0 if coche.t_turbo > 0.0 else gas, estado == CARRERA or estado == CUENTA or estado == FIN,
+		"musica_menu" if estado == MENU else ("" if estado == CARGA else "musica_carrera"), 0.0 if leyendo else 1.0)
 
 func _progreso() -> void:
 	var meta := (control + 1) * circuito.largo / Ajustes.CONTROLES_POR_VUELTA
@@ -382,7 +392,7 @@ func _progreso() -> void:
 	grabacion.parciales.append(tiempo)
 	if fantasma.datos.has("parciales") and fantasma.datos.parciales.size() >= control:
 		ui.diferencia(tiempo - fantasma.datos.parciales[control - 1], _nombre_rival())
-	sonido.toque(1.25)
+	sonido.toca("control", -9.0)
 	if control % Ajustes.CONTROLES_POR_VUELTA == 0:
 		mejor_vuelta = minf(mejor_vuelta, tiempo - _inicio_vuelta)
 		_inicio_vuelta = tiempo
@@ -398,6 +408,8 @@ func _nombre_rival() -> String:
 
 func _meta() -> void:
 	estado = FIN
+	sonido.toca("meta", -4.0)
+	sonido.toca("publico", -3.0)
 	_cola.clear()
 	ui.reto.cancelar()
 	fantasma.visible = false
@@ -470,10 +482,10 @@ func _preguntar(uso: String) -> void:
 		# Sin retos: el turbo es directo y las penalizaciones, fijas
 		if uso == "turbo":
 			coche.usar_turbo()
-			sonido.toque(2.0)
 		else:
 			_penalizar(uso)
 		return
+	sonido.toca("pregunta", -8.0)
 	ui.reto.abrir(r, uso)
 
 func _penalizar(uso: String) -> void:
@@ -493,6 +505,7 @@ func _incidencias() -> void:
 	var r := _sacar(["decision", "calculo"])
 	if not r.is_empty():
 		estado = INCIDENCIA
+		sonido.toca("pregunta", -8.0)
 		ui.reto.abrir(r, "incidencia")
 
 func _contestado(r: Dictionary, uso: String, acierto: bool, segundos: float) -> void:
@@ -500,7 +513,7 @@ func _contestado(r: Dictionary, uso: String, acierto: bool, segundos: float) -> 
 	if not acierto:
 		if not fallos.any(func(x): return x.id == r.id):
 			fallos.append(r)
-	sonido.toque(2.0 if acierto else 0.6)
+	sonido.toca("acierto" if acierto else "fallo", -5.0 if acierto else -7.0)
 	match uso:
 		"turbo":
 			if acierto:
@@ -656,7 +669,8 @@ func _cargar_opciones() -> void:
 		ui.vehiculo = v if v in ModeloVehiculo.IDS else "buggy"
 		var ni: String = c.get_value("juego", "nivel", "bronce")
 		ui.nivel = ni if ni in Contenido.NIVELES else "bronce"
-		sonido.activo = c.get_value("juego", "sonido", true)
+		sonido.modo = clampi(c.get_value("juego", "sonido_modo", 0), 0, 2)
+		ui.modo_sonido(sonido.modo)
 
 func _guardar_opciones() -> void:
 	var c := ConfigFile.new()
@@ -668,5 +682,5 @@ func _guardar_opciones() -> void:
 	c.set_value("juego", "avatar", ui.avatar)
 	c.set_value("juego", "vehiculo", ui.vehiculo)
 	c.set_value("juego", "nivel", ui.nivel)
-	c.set_value("juego", "sonido", sonido.activo)
+	c.set_value("juego", "sonido_modo", sonido.modo)
 	c.save("user://opciones.cfg")

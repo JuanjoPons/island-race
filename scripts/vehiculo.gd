@@ -8,6 +8,8 @@ signal bidon_recogido
 signal averiado
 signal reparado
 signal fuera_de_pista
+signal aterriza(fuerza: float)
+signal turbo_encendido
 
 var circuito: Circuito
 var modelo: ModeloVehiculo
@@ -166,6 +168,7 @@ func usar_turbo() -> bool:
 	if bidones > 0 and t_turbo <= 0.0 and t_averia <= 0.0 and t_rescate <= 0.0:
 		bidones -= 1
 		t_turbo = Ajustes.TURBO_DURACION
+		turbo_encendido.emit()
 		return true
 	return false
 
@@ -322,6 +325,8 @@ func _vertical(dt: float) -> void:
 		if position.y <= h:
 			position.y = h
 			en_suelo = true
+			if vy < -2.5:
+				aterriza.emit(-vy)
 			vy = 0.0
 	_y_suelo = h
 

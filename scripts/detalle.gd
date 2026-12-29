@@ -181,3 +181,26 @@ static func piloto(id: String) -> Dictionary:
 		e.free()
 		_pilotos[id] = d
 	return _pilotos[id]
+
+# --- Decorado: casas, vacas, talayot, arco, señales ------------------------
+
+## material: [textura, escala, mezcla, rugosidad]
+const DECORADO := {"cal": ["tierra_alb", 0.35, 0.10, 0.9], "mares": ["tierra_alb", 0.8, 0.35, 0.9], "teja": ["tierra_alb", 0.9, 0.35, 0.8], "verde": ["tierra_alb", 0.8, 0.10, 0.5],
+	"madera": ["piedras_alb", 0.9, 0.55, 0.85], "acebuche": ["piedras_alb", 1.1, 0.6, 0.9], "piedra": ["piedras_alb", 0.45, 0.85, 0.95], "paja": ["hierbas_alb", 0.9, 0.65, 0.95],
+	"vaca": ["tierra_alb", 1.2, 0.08, 0.8]}
+static var _decorado := {}
+static func decorado(n: String) -> Mesh:
+	if _decorado.is_empty():
+		var mats := {}
+		var e: Node = (load("res://detalle/decorado.glb") as PackedScene).instantiate()
+		for h in e.find_children("*", "MeshInstance3D", true, false):
+			var m: Mesh = h.mesh
+			for i in m.get_surface_count():
+				var k: String = m.surface_get_material(i).resource_name
+				if not mats.has(k):
+					var d: Array = DECORADO.get(k, ["tierra_alb", 0.6, 0.06, 0.45])
+					mats[k] = pieza(ruido(), d[0], d[1], d[2], d[3])
+				m.surface_set_material(i, mats[k])
+			_decorado[str(h.name)] = m
+		e.free()
+	return _decorado[n]
