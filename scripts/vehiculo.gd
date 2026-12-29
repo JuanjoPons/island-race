@@ -66,6 +66,7 @@ func preparar(c: Circuito) -> void:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		m.vertex_color_use_as_albedo = true
 		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		m.billboard_keep_scale = true # las partículas sin nacer tienen tamaño cero
 		var gt := GradientTexture2D.new()
 		gt.width = 64
 		gt.height = 64
