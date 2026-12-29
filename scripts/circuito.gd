@@ -236,7 +236,10 @@ func _malla_terreno() -> void:
 	var im := Image.create_from_data(NX, NZ, false, Image.FORMAT_RF, lat.to_byte_array())
 	im.convert(Image.FORMAT_RH)
 	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://shaders/terreno.gdshader")
+	mat.shader = load("res://shaders/d_terreno.gdshader") if Detalle.activo else preload("res://shaders/terreno.gdshader")
+	if Detalle.activo:
+		for par in [["tierra", "tierra_alb"], ["tierra_n", "tierra_nrm"], ["hierbas", "hierbas_alb"], ["piedras", "piedras_alb"], ["piedras_n", "piedras_nrm"]]:
+			mat.set_shader_parameter(par[0], Detalle.tex(par[1]))
 	mat.set_shader_parameter("distancia", ImageTexture.create_from_image(im))
 	mat.set_shader_parameter("ruido", _tex_ruido)
 	mat.set_shader_parameter("tam_mundo", TAM + Vector2(CELDA, CELDA))
@@ -257,11 +260,112 @@ func _mar() -> void:
 	var pl := PlaneMesh.new()
 	pl.size = Vector2(5000, 5000)
 	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://shaders/mar.gdshader")
+	mat.shader = load("res://shaders/d_mar.gdshader") if Detalle.activo else preload("res://shaders/mar.gdshader")
 	mat.set_shader_parameter("ruido", _tex_ruido)
 	_pon(pl, mat, false)
 
+## Pared seca con volumen irregular y piedras sueltas de coronación.
+func _muros_detalle() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var azar := RandomNumberGenerator.new()
+	azar.seed = 5
+	var piedras: Array = [[], [], [], []]
+	var perfil := [Vector2(-0.46, -0.7), Vector2(-0.44, 0.05), Vector2(-0.35, 0.62), Vector2(-0.29, 1.06), Vector2(0.29, 1.06), Vector2(0.35, 0.62), Vector2(0.44, 0.05), Vector2(0.46, -0.7)]
+	var largo_v := [0.0]
+	for k in range(1, 8):
+		largo_v.append(largo_v[-1] + perfil[k - 1].distance_to(perfil[k]))
+	var nv := 0
+	for m in MUROS:
+		var i0 := int(m[1] * n)
+		var i1 := int(m[2] * n)
+		for i in range(i0, i1 + 1):
+			var d := der[posmod(i, n)]
+			var base := punto(i, m[0] * Ajustes.DIST_MURO)
+			var alto := 0.10 * sin(i * 1.7) * cos(i * 0.6) - 0.05
+			for k in 8:
+				var q: Vector2 = perfil[k]
+				var bulto := 0.05 * sin(i * 2.3 + k * 1.9) if k > 0 and k < 7 else 0.0
+				var x := q.x + signf(q.x) * bulto
+				var y := q.y + (alto * q.y if q.y > 0.0 else 0.0)
+				st.set_color(Color(clampf(q.y * 1.4, 0.0, 1.0), 0, 0))
+				st.set_uv(Vector2(i * PASO, 3.9 - largo_v[k]))
+				st.add_vertex(base + Vector3(d.x * x, y, d.y * x))
+			if i > i0:
+				for k in 7:
+					var a := nv + k
+					for idx in [a - 8, a - 7, a + 1, a - 8, a + 1, a]:
+						st.add_index(idx)
+			nv += 8
+			if i < i1:
+				var sig := punto(i + 1, m[0] * Ajustes.DIST_MURO)
+				var f := azar.randf_range(0.0, 0.2)
+				while f < 1.0:
+					var p := base.lerp(sig, f) + Vector3(0, 1.10 + alto + azar.randf_range(-0.03, 0.05), 0)
+					var e := azar.randf_range(0.48, 0.78)
+					var giro := rumbo(i) + PI / 2.0 + azar.randf_range(-0.35, 0.35)
+					var b := Basis(Vector3.UP, giro) * Basis(Vector3.RIGHT, azar.randf_range(-0.2, 0.2)) * Basis(Vector3.BACK, azar.randf_range(-0.22, 0.22))
+					piedras[azar.randi_range(0, 3)].append(Transform3D(b.scaled_local(Vector3(e, e * azar.randf_range(0.7, 1.2), e)), p))
+					f += e * azar.randf_range(0.50, 0.62)
+	st.generate_normals()
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/d_muro.gdshader")
+	mat.set_shader_parameter("alb", Detalle.tex("muro_alb"))
+	mat.set_shader_parameter("nrm", Detalle.tex("muro_nrm"))
+	mat.set_shader_parameter("ruido", _tex_ruido)
+	_pon(st.commit(), mat)
+	for k in 4:
+		var s: Array[Transform3D] = []
+		s.assign(piedras[k])
+		Detalle.repartir(self, Detalle.malla("piedra_%d" % k), null, s, 130.0, 0.0)
+
+## Hierba densa en los márgenes, solo decorativa.
+func _hierba_detalle() -> void:
+	var azar := RandomNumberGenerator.new()
+	azar.seed = 77
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in 3:
+		var g := PI * k / 3.0 + 0.2
+		var d := Vector3(cos(g), 0, sin(g)) * 0.55
+		var v := [[-d, 0.0, 1.0], [d, 1.0, 1.0], [d + Vector3(0, 1.0, 0), 1.0, 0.0], [-d + Vector3(0, 1.0, 0), 0.0, 0.0]]
+		for q in [0, 1, 2, 0, 2, 3]:
+			st.set_normal(Vector3(0, 1, 0))
+			st.set_uv(Vector2(v[q][1], v[q][2]))
+			var a: float = 1.0 - v[q][2]
+			st.set_color(Color(0.50 + 0.5 * a, 0.50 + 0.5 * a, 0.50 + 0.5 * a, a))
+			st.add_vertex(v[q][0])
+	var malla := st.commit()
+	malla.surface_set_material(0, Detalle.hoja("hierba", Vector3(0.95, 0.92, 0.78), 0.05))
+	var s: Array[Transform3D] = []
+	for i in 24000:
+		var k := azar.randi_range(0, n - 1)
+		var lado := 1.0 if azar.randf() < 0.5 else -1.0
+		var l := lado * (6.3 + 15.0 * pow(azar.randf(), 1.35))
+		if absf(absf(l) - Ajustes.DIST_MURO) < 0.55 and hay_muro(k, int(lado)):
+			continue
+		var p := punto(k, l)
+		if _ruido.get_noise_2d(p.x * 9.0, p.z * 9.0) < -0.34 or p.y < 2.6:
+			continue
+		var e := azar.randf_range(0.35, 0.80) * (0.75 if absf(l) < 7.2 else 1.0)
+		s.append(Transform3D(Basis(Vector3.UP, azar.randf() * TAU).scaled(Vector3(e * 1.25, e, e * 1.25)), p - Vector3(0, 0.06, 0)))
+	Detalle.repartir(self, malla, null, s, 85.0, 0.0, false)
+	# Matorral y arbustos lejanos, fuera del alcance del coche
+	var q: Array[Transform3D] = []
+	for i in 2600:
+		var x := azar.randf_range(-330, 330)
+		var z := azar.randf_range(-275, 275)
+		var y := altura(x, z)
+		if _lat_en(x, z) < 23.0 or y < 3.0 or _ruido.get_noise_2d(x * 2.5, z * 2.5) < -0.05:
+			continue
+		var e := azar.randf_range(0.7, 2.3)
+		q.append(Transform3D(Basis(Vector3.UP, azar.randf() * TAU).scaled(Vector3(e, e * azar.randf_range(0.7, 1.0), e)), Vector3(x, y - 0.1, z)))
+	Detalle.repartir(self, Detalle.malla("mata"), Detalle.malla("mata_lejos"), q, 50.0, 420.0, false)
+
 func _muros() -> void:
+	if Detalle.activo:
+		_muros_detalle()
+		return
 	var v := PackedVector3Array()
 	var no := PackedVector3Array()
 	var uv := PackedVector2Array()
@@ -341,7 +445,7 @@ func _sitio(minimo: float, maximo: float, e0: float, e1: float, hundir: float) -
 	return Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.001), Vector3(0, -50, 0))
 
 func _decorado() -> void:
-	var mat := ConstructorMalla.material(0.95)
+	var mat: Material = Detalle.pieza(_tex_ruido) if Detalle.activo else ConstructorMalla.material(0.95)
 	# Pinos
 	for tipo in 2:
 		var b := ConstructorMalla.new()
@@ -355,7 +459,11 @@ func _decorado() -> void:
 		var s: Array[Transform3D] = []
 		for i in 95:
 			s.append(_sitio(13.0, 45.0, 0.85, 1.5, 0.0))
-		_repartir(b.malla(mat), s)
+		if Detalle.activo:
+			var nom: String = ["pino_a", "pino_b"][tipo]
+			Detalle.repartir(self, Detalle.malla(nom), Detalle.malla(nom + "_lejos"), s, 95.0, 700.0)
+		else:
+			_repartir(b.malla(mat), s)
 		for q in s:
 			if _lat_en(q.origin.x, q.origin.z) < 24.0:
 				choques.append(Vector3(q.origin.x, q.origin.z, 0.45))
@@ -370,14 +478,20 @@ func _decorado() -> void:
 		sa.append(t)
 		if _lat_en(t.origin.x, t.origin.z) < 24.0:
 			choques.append(Vector3(t.origin.x, t.origin.z, 0.4))
-	_repartir(ac.malla(mat), sa)
+	if Detalle.activo:
+		Detalle.repartir(self, Detalle.malla("acebuche"), Detalle.malla("acebuche_lejos"), sa, 80.0, 600.0)
+	else:
+		_repartir(ac.malla(mat), sa)
 	# Matorral, hierba y piedras
 	var ma := ConstructorMalla.new()
 	ma.bola(Vector3(0, 0.3, 0), Vector3(0.9, 0.6, 0.8), Color("5f7038"), 9, 0.25, 4, 6)
 	var sm: Array[Transform3D] = []
 	for i in 420:
 		sm.append(_sitio(10.8, 45.0, 0.6, 1.5, 0.1))
-	_repartir(ma.malla(mat), sm)
+	if Detalle.activo:
+		Detalle.repartir(self, Detalle.malla("mata"), Detalle.malla("mata_lejos"), sm, 55.0, 350.0)
+	else:
+		_repartir(ma.malla(mat), sm)
 	var hi := ConstructorMalla.new()
 	for i in 6:
 		var g := TAU * i / 6.0
@@ -389,13 +503,19 @@ func _decorado() -> void:
 		var l := _rng.randf_range(6.6, 15.0) * (1.0 if _rng.randf() < 0.5 else -1.0)
 		var e := _rng.randf_range(0.7, 1.5)
 		sh.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * e), punto(k, l) - Vector3(0, 0.05, 0)))
-	_repartir(hi.malla(mat), sh, false)
+	if Detalle.activo:
+		_hierba_detalle()
+	else:
+		_repartir(hi.malla(mat), sh, false)
 	var ro := ConstructorMalla.new()
 	ro.bola(Vector3(0, 0.15, 0), Vector3(0.7, 0.5, 0.6), Color("a39883"), 4, 0.28, 4, 6)
 	var sr: Array[Transform3D] = []
 	for i in 240:
 		sr.append(_sitio(11.0, 45.0, 0.4, 1.8, 0.1))
-	_repartir(ro.malla(mat), sr)
+	if Detalle.activo:
+		Detalle.repartir(self, Detalle.malla("piedra_1"), null, sr, 220.0, 0.0)
+	else:
+		_repartir(ro.malla(mat), sr)
 	# Vacas frisonas
 	var va := ConstructorMalla.new()
 	var bl := Color("f0ece2")
@@ -411,7 +531,15 @@ func _decorado() -> void:
 	var sv: Array[Transform3D] = []
 	for i in 26:
 		sv.append(_sitio(17.0, 36.0, 0.95, 1.1, 0.0))
-	_repartir(va.malla(mat), sv)
+	if Detalle.activo:
+		for k in 2:
+			var nom: String = ["vaca_a", "vaca_b"][k]
+			var parte: Array[Transform3D] = []
+			for i in range(k, sv.size(), 2):
+				parte.append(sv[i])
+			Detalle.repartir(self, Detalle.decorado(nom), Detalle.decorado(nom + "_lejos"), parte, 70.0, 420.0)
+	else:
+		_repartir(va.malla(mat), sv)
 	_casas(mat)
 
 func _casas(mat: Material) -> void:
@@ -431,7 +559,7 @@ func _casas(mat: Material) -> void:
 			if x != 0.0:
 				b.caja(Vector3(x, 1.4, lado * 4.0), Vector3(1.0, 1.4, 0.12), Color("2f6b4f"))
 		b.caja(Vector3(0, 0.9, lado * 4.0), Vector3(1.5, 2.6, 0.12), Color("5a3f2b"))
-	var casa := b.malla(mat)
+	var casa: Mesh = Detalle.decorado("casa") if Detalle.activo else b.malla(mat)
 	for d in [[Vector2(-18, 205), 0.1], [Vector2(120, 100), 2.8], [Vector2(-60, -80), 1.2], [Vector2(120, -105), 0.4]]:
 		var mi := _pon(casa, null)
 		mi.material_override = null
@@ -442,25 +570,28 @@ func _casas(mat: Material) -> void:
 	for k in 5:
 		var r := 6.4 - k * 0.55
 		t.tubo(Vector3(0, k * 1.2 - 0.6, 0), Vector3(0, k * 1.2 + 0.62, 0), r, r - 0.35, Color("a99d86").darkened(0.06 * (k % 2)), 13)
-	var tl := _pon(t.malla(mat), null)
+	var tl := _pon(Detalle.decorado("talayot") if Detalle.activo else t.malla(mat), null)
 	tl.material_override = null
 	tl.position = Vector3(-170, altura(-170, -10), -10)
 
 func _elementos_pista() -> void:
-	var mat := ConstructorMalla.material(0.85)
+	var mat: Material = Detalle.pieza(_tex_ruido, "tierra_alb", 0.6, 0.35) if Detalle.activo else ConstructorMalla.material(0.85)
 	var paja := ConstructorMalla.new()
 	paja.tubo(Vector3(-0.6, 0.62, 0), Vector3(0.6, 0.62, 0), 0.68, 0.68, Color("d9b252"), 12)
 	paja.tubo(Vector3(-0.62, 0.62, 0), Vector3(0.62, 0.62, 0), 0.45, 0.45, Color("c19a3f"), 10)
 	var roca := ConstructorMalla.new()
 	roca.bola(Vector3(0, 0.35, 0), Vector3(1.0, 0.8, 0.9), Color("b3a78f"), 14, 0.2, 5, 7)
-	var m_paja := paja.malla(mat)
-	var m_roca := roca.malla(mat)
+	var m_paja: Mesh = Detalle.decorado("bala") if Detalle.activo else paja.malla(mat)
+	var m_roca: Mesh = Detalle.malla("piedra_2") if Detalle.activo else roca.malla(mat)
 	for o in OBSTACULOS:
 		var i := int(o[0] * n)
 		var mi := MeshInstance3D.new()
 		mi.mesh = m_paja if o[2] else m_roca
 		mi.position = punto(i, o[1])
 		mi.rotation.y = rumbo(i)
+		if Detalle.activo and not o[2]:
+			mi.scale = Vector3(1.75, 2.6, 2.2)
+			mi.position.y += 0.3
 		add_child(mi)
 		choques.append(Vector3(mi.position.x, mi.position.z, 0.75 if o[2] else 0.95))
 	for q in BIDONES:
@@ -468,6 +599,13 @@ func _elementos_pista() -> void:
 	# Banderas de los puntos de control
 	for k in range(1, Ajustes.CONTROLES_POR_VUELTA):
 		var i := int(float(k) / Ajustes.CONTROLES_POR_VUELTA * n)
+		if Detalle.activo:
+			for l in [-1.0, 1.0]:
+				var v := _pon(Detalle.decorado("bandera"), null)
+				v.material_override = null
+				v.position = punto(i, l * 7.4)
+				v.rotation.y = rumbo(i) + (0.0 if l > 0.0 else PI)
+			continue
 		var ba := ConstructorMalla.new()
 		for l in [-1.0, 1.0]:
 			ba.tubo(Vector3(l * 7.2, -0.3, 0), Vector3(l * 7.2, 4.4, 0), 0.07, 0.05, Color("eeeae0"))
@@ -478,6 +616,8 @@ func _elementos_pista() -> void:
 		mi.rotation.y = rumbo(i)
 	_salida(mat)
 	_paneles(mat)
+	if Detalle.activo:
+		_barreras()
 
 ## Aro de turbo: se atraviesa. El violeta no se usa en nada más del circuito.
 func _aro_turbo(i: int, l: float) -> void:
@@ -544,6 +684,18 @@ func _aro_turbo(i: int, l: float) -> void:
 	aro.add_child(t)
 	bidones.append(aro)
 
+## Barreras de acebuche al final de algunos tramos de pared
+func _barreras() -> void:
+	for q in [[0.115, -1.0], [0.345, 1.0], [0.64, -1.0], [0.85, 1.0]]:
+		var i := int(q[0] * n) + 1
+		var b := _pon(Detalle.decorado("barrera"), null)
+		b.material_override = null
+		b.position = punto(i, q[1] * Ajustes.DIST_MURO)
+		b.rotation.y = rumbo(i) + PI * 0.5
+		for d: float in [-1.8, -0.9, 0.0, 0.9, 1.8]:
+			var c := b.position + b.basis.x * d
+			choques.append(Vector3(c.x, c.z, 0.3))
+
 func _salida(mat: Material) -> void:
 	var a := ConstructorMalla.new()
 	var graf := Color("24292d")
@@ -555,7 +707,12 @@ func _salida(mat: Material) -> void:
 	for i in 12:
 		for j in 2:
 			a.caja(Vector3(-5.5 + i, 0.03, -0.5 + j), Vector3(1, 0.06, 1), Color("f3efe6") if (i + j) % 2 else graf)
-	var mi := _pon(a.malla(mat), null)
+	var mi := _pon(Detalle.decorado("arco") if Detalle.activo else a.malla(mat), null)
+	if Detalle.activo:
+		var li := _pon(Detalle.decorado("linea"), null)
+		li.material_override = null
+		li.position = punto(0, 0)
+		li.rotation.y = rumbo(0)
 	mi.material_override = null
 	mi.position = punto(0, 0)
 	mi.rotation.y = rumbo(0)
@@ -584,7 +741,7 @@ func _paneles(mat: Material) -> void:
 			p.caja(Vector3(0, 1.45, 0), Vector3(1.7, 0.95, 0.08), Color("ff7a1a"))
 			for y in [-1.0, 1.0]:
 				p.caja(Vector3(sentido * 0.06, 1.45 + y * 0.15, 0.05), Vector3(0.62, 0.16, 0.05), Color("fff6e6"), Basis(Vector3.BACK, -sentido * y * 0.75))
-			var mi := _pon(p.malla(mat), null)
+			var mi := _pon(Detalle.decorado("panel_d" if sentido > 0.0 else "panel_i") if Detalle.activo else p.malla(mat), null)
 			mi.material_override = null
 			mi.position = punto(i, lado * 7.9)
 			mi.rotation.y = rumbo(i - 5)

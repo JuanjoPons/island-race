@@ -8,6 +8,9 @@ signal repetir
 signal ir_al_menu
 signal opciones
 signal aspecto
+signal pulsado
+signal cambiar_sonido
+signal cambiar_graficos
 
 const AZUL := Color("0b3247")
 const MAR := Color("1583b5")
@@ -145,9 +148,28 @@ func boton(clave: String, accion: Callable, principal := false) -> Button:
 		b.add_theme_stylebox_override("pressed", estilo(NARANJA.darkened(0.15), 6, 28, 6))
 		for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 			b.add_theme_color_override(k, GRAFITO)
+	b.pressed.connect(func(): pulsado.emit())
 	b.pressed.connect(accion)
 	_fijos.append([b, clave])
 	return b
+
+## Botón de sonido (menú y pausa): todo, sin música o silencio
+var _modo := 0
+func boton_sonido() -> Button:
+	return boton("s_%d" % _modo, func(): cambiar_sonido.emit())
+
+func modo_graficos(alta: bool) -> void:
+	for p in _fijos:
+		if str(p[1]) in ["g_alta", "g_ligera"]:
+			p[1] = "g_alta" if alta else "g_ligera"
+	traducir()
+
+func modo_sonido(m: int) -> void:
+	_modo = m
+	for p in _fijos:
+		if str(p[1]) in ["s_0", "s_1", "s_2"]:
+			p[1] = "s_%d" % m
+	traducir()
 
 func traducir() -> void:
 	_fijos = _fijos.filter(func(p): return is_instance_valid(p[0]))
@@ -312,6 +334,34 @@ func _hacer_menu() -> void:
 	idi.offset_top = 24
 	idi.offset_bottom = 68
 	_menu.add_child(idi)
+	var son := boton_sonido()
+	son.add_theme_stylebox_override("normal", estilo(Color(AZUL, 0.85)))
+	son.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	son.offset_left = -390
+	son.offset_right = -162
+	son.offset_top = 24
+	son.offset_bottom = 68
+	son.focus_mode = Control.FOCUS_NONE
+	_menu.add_child(son)
+	var gra := boton("g_alta" if Detalle.activo else "g_ligera", func(): cambiar_graficos.emit())
+	gra.add_theme_stylebox_override("normal", estilo(Color(AZUL, 0.85)))
+	gra.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	gra.offset_left = -652
+	gra.offset_right = -402
+	gra.offset_top = 24
+	gra.offset_bottom = 68
+	gra.focus_mode = Control.FOCUS_NONE
+	_menu.add_child(gra)
+	var cred := texto("creditos", 15, Color(1, 1, 1, 0.85))
+	cred.add_theme_constant_override("outline_size", 5)
+	cred.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.55))
+	cred.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	cred.offset_left = -330
+	cred.offset_right = -24
+	cred.offset_top = -30
+	cred.offset_bottom = -8
+	cred.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_menu.add_child(cred)
 
 func _ir_a(paso: int) -> void:
 	_paso1.visible = paso == 1
@@ -728,6 +778,7 @@ func pausa() -> void:
 	var b := boton("seguir", func(): reanudar.emit(), true)
 	_caja.add_child(b)
 	_caja.add_child(boton("repetir", func(): repetir.emit()))
+	_caja.add_child(boton_sonido())
 	_caja.add_child(boton("menu", func(): ir_al_menu.emit()))
 	traducir()
 	b.grab_focus()

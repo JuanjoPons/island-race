@@ -48,6 +48,10 @@ func _ready() -> void:
 	ui.enlace = enlace
 	ui.reto.contenido = contenido
 	_cargar_opciones()
+	if _args.has("ligero"):
+		calidad = "ligera"
+	Detalle.activo = calidad == "auto" or calidad == "alta"
+	ui.modo_graficos(Detalle.activo)
 	add_child(ui)
 	add_child(sonido)
 	add_child(enlace)
@@ -76,9 +80,14 @@ func _ready() -> void:
 	ui.ir_al_menu.connect(menu.bind(2))
 	ui.opciones.connect(_guardar_opciones)
 	coche.impacto.connect(func(f): sonido.golpe(f); _temblor = minf(f * 0.03, 0.4))
-	coche.bidon_recogido.connect(func(): sonido.toque(1.5); ui.aviso(Textos.t("bidon"), 2.0, Interfaz.VIOLETA))
-	coche.averiado.connect(func(): _preguntar("averia"))
-	coche.reparado.connect(func(): ui.aviso(Textos.t("reparado"), 1.5, Color("9be36b")))
+	coche.bidon_recogido.connect(func(): sonido.toca("recoge"); ui.aviso(Textos.t("bidon"), 2.0, Interfaz.VIOLETA))
+	coche.averiado.connect(func(): sonido.toca("averia", -3.0); _preguntar("averia"))
+	coche.aterriza.connect(func(f): sonido.toca("salto", clampf(-14.0 + f, -12.0, -2.0), randf_range(0.9, 1.1)))
+	coche.turbo_encendido.connect(func(): sonido.toca("turbo", -2.0))
+	ui.pulsado.connect(func(): sonido.toca("boton", -8.0))
+	ui.cambiar_sonido.connect(_cambiar_sonido)
+	ui.cambiar_graficos.connect(_cambiar_graficos)
+	coche.reparado.connect(func(): sonido.toca("taller", -5.0); ui.aviso(Textos.t("reparado"), 1.5, Color("9be36b")))
 	coche.fuera_de_pista.connect(func(): _preguntar("fuera"))
 	menu()
 	_buscar_hoja()
@@ -92,7 +101,52 @@ func _ready() -> void:
 		ui.rival = _args.get("rival", "ref")
 		iniciar()
 
+func _ambiente_detalle() -> void:
+	var cielo := ShaderMaterial.new()
+	cielo.shader = load("res://shaders/d_cielo.gdshader")
+	cielo.set_shader_parameter("foto", Detalle.tex("cielo"))
+	cielo.set_shader_parameter("giro", 0.2826)
+	cielo.set_shader_parameter("fuerza", 1.25)
+	var am := Environment.new()
+	am.background_mode = Environment.BG_SKY
+	am.sky = Sky.new()
+	am.sky.sky_material = cielo
+	am.sky.radiance_size = Sky.RADIANCE_SIZE_128
+	am.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	am.ambient_light_energy = 1.15
+	am.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	am.tonemap_mode = Environment.TONE_MAPPER_AGX
+	am.tonemap_exposure = 1.25
+	am.fog_enabled = true
+	am.fog_light_color = Color("a9b4bb")
+	am.fog_density = 0.0015
+	am.fog_sun_scatter = 0.25
+	am.fog_sky_affect = 0.0
+	am.adjustment_enabled = true
+	am.adjustment_contrast = 1.03
+	am.adjustment_saturation = 1.08
+	am.glow_enabled = true
+	am.glow_intensity = 0.35
+	am.glow_bloom = 0.02
+	am.glow_hdr_threshold = 1.1
+	var w := WorldEnvironment.new()
+	w.environment = am
+	add_child(w)
+	sol.rotation_degrees = Vector3(-24, -128, 0)
+	sol.light_color = Color("ffdfb4")
+	sol.light_energy = 2.3
+	sol.shadow_enabled = true
+	sol.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sol.directional_shadow_max_distance = 95.0
+	sol.directional_shadow_split_1 = 0.16
+	sol.shadow_blur = 1.0
+	sol.shadow_normal_bias = 1.6
+	add_child(sol)
+
 func _ambiente() -> void:
+	if Detalle.activo:
+		_ambiente_detalle()
+		return
 	var cielo := ProceduralSkyMaterial.new()
 	cielo.sky_top_color = Color("2f7fc0")
 	cielo.sky_horizon_color = Color("cfe3ea")
@@ -122,6 +176,45 @@ func _ambiente() -> void:
 	sol.directional_shadow_max_distance = 75.0
 	sol.shadow_blur = 0.8
 	add_child(sol)
+
+# --- Calidad de los gráficos -----------------------------------------------
+
+## "auto": detallados, y pasa solo a ligeros si el equipo no puede; "alta" y "ligera": elegidos a mano
+var calidad := "auto"
+var _t_fps := -3.0                 # Los primeros segundos no cuentan: aún se prepara la escena
+var _n_fps := 0
+var _lento := false
+var _reloj := 0
+
+func _cambiar_graficos() -> void:
+	calidad = "ligera" if Detalle.activo else "alta"
+	_recargar()
+
+func _recargar() -> void:
+	_guardar_opciones()
+	Detalle.activo = calidad == "auto" or calidad == "alta"
+	get_tree().reload_current_scene()
+
+## Mide la fluidez en el navegador por tramos de 5 s; por debajo de 24 imágenes por segundo, aligera al volver al menú
+func _medir() -> void:
+	var ahora := Time.get_ticks_usec()
+	var dt := (ahora - _reloj) / 1e6
+	_reloj = ahora
+	# Un hueco de varios segundos es una pestaña oculta, no lentitud
+	if calidad != "auto" or not OS.has_feature("web") or estado == CARGA or dt > 3.0:
+		return
+	_t_fps += dt
+	if _t_fps <= 0.0:
+		return
+	_n_fps += 1
+	if _t_fps >= 5.0:
+		if _n_fps / _t_fps < 24.0:
+			_lento = true
+		_t_fps = 0.0
+		_n_fps = 0
+	if _lento and estado == MENU:
+		calidad = "auto_ligera"
+		_recargar.call_deferred()
 
 # --- Estados ---------------------------------------------------------------
 
@@ -208,8 +301,12 @@ func _unhandled_input(e: InputEvent) -> void:
 			if estado == CARRERA and not ui.reto.activo:
 				coche.pedir_rescate()
 		KEY_M:
-			sonido.activo = not sonido.activo
-			_guardar_opciones()
+			_cambiar_sonido()
+
+func _cambiar_sonido() -> void:
+	sonido.cambiar_modo()
+	ui.modo_sonido(sonido.modo)
+	_guardar_opciones()
 
 func _tecla(teclas: Array) -> float:
 	for t in teclas:
@@ -226,14 +323,14 @@ func _physics_process(dt: float) -> void:
 			var antes := ceili(_cuenta)
 			_cuenta -= dt
 			if ceili(_cuenta) != antes and _cuenta > 0.0:
-				sonido.toque(1.0)
+				sonido.toca("semaforo")
 			ui.cuenta(str(ceili(_cuenta)) if _cuenta <= 3.0 else "")
 			coche.paso(dt, 0, 0, 0)
 			fantasma.mostrar(0.0)
 			if _cuenta <= 0.0:
 				estado = CARRERA
 				coche.bloqueado = false
-				sonido.toque(2.0)
+				sonido.toca("salida")
 				ui.cuenta(Textos.t("ya"))
 		CARRERA:
 			gas = _tecla([KEY_UP, KEY_W])
@@ -272,7 +369,9 @@ func _physics_process(dt: float) -> void:
 			coche.paso(dt, 0.0, 0.25, o[2])
 	if estado != CARGA and estado != MENU:
 		ui.pintar(clampi(floori(coche.avance / circuito.largo) + 1, 1, Ajustes.VUELTAS), tiempo, coche)
-	sonido.motor(absf(coche.rapidez()) if estado == CARRERA else 0.0, gas, estado == CARRERA or estado == CUENTA)
+	var leyendo: bool = ui.reto.activo or estado == PAUSA or estado == INCIDENCIA
+	sonido.mezclar(get_physics_process_delta_time(), coche, 1.0 if coche.t_turbo > 0.0 else gas, estado == CARRERA or estado == CUENTA or estado == FIN,
+		"musica_menu" if estado == MENU else ("" if estado == CARGA else "musica_carrera"), 0.0 if leyendo else 1.0)
 
 func _progreso() -> void:
 	var meta := (control + 1) * circuito.largo / Ajustes.CONTROLES_POR_VUELTA
@@ -282,7 +381,7 @@ func _progreso() -> void:
 	grabacion.parciales.append(tiempo)
 	if fantasma.datos.has("parciales") and fantasma.datos.parciales.size() >= control:
 		ui.diferencia(tiempo - fantasma.datos.parciales[control - 1], _nombre_rival())
-	sonido.toque(1.25)
+	sonido.toca("control", -9.0)
 	if control % Ajustes.CONTROLES_POR_VUELTA == 0:
 		mejor_vuelta = minf(mejor_vuelta, tiempo - _inicio_vuelta)
 		_inicio_vuelta = tiempo
@@ -298,6 +397,8 @@ func _nombre_rival() -> String:
 
 func _meta() -> void:
 	estado = FIN
+	sonido.toca("meta", -4.0)
+	sonido.toca("publico", -3.0)
 	_cola.clear()
 	ui.reto.cancelar()
 	fantasma.visible = false
@@ -370,10 +471,10 @@ func _preguntar(uso: String) -> void:
 		# Sin retos: el turbo es directo y las penalizaciones, fijas
 		if uso == "turbo":
 			coche.usar_turbo()
-			sonido.toque(2.0)
 		else:
 			_penalizar(uso)
 		return
+	sonido.toca("pregunta", -8.0)
 	ui.reto.abrir(r, uso)
 
 func _penalizar(uso: String) -> void:
@@ -393,6 +494,7 @@ func _incidencias() -> void:
 	var r := _sacar(["decision", "calculo"])
 	if not r.is_empty():
 		estado = INCIDENCIA
+		sonido.toca("pregunta", -8.0)
 		ui.reto.abrir(r, "incidencia")
 
 func _contestado(r: Dictionary, uso: String, acierto: bool, segundos: float) -> void:
@@ -400,7 +502,7 @@ func _contestado(r: Dictionary, uso: String, acierto: bool, segundos: float) -> 
 	if not acierto:
 		if not fallos.any(func(x): return x.id == r.id):
 			fallos.append(r)
-	sonido.toque(2.0 if acierto else 0.6)
+	sonido.toca("acierto" if acierto else "fallo", -5.0 if acierto else -7.0)
 	match uso:
 		"turbo":
 			if acierto:
@@ -492,6 +594,7 @@ func _sentido(dt: float) -> void:
 # --- Cámara ----------------------------------------------------------------
 
 func _process(dt: float) -> void:
+	_medir()
 	if estado == CARGA:
 		return
 	if estado == MENU:
@@ -554,7 +657,9 @@ func _cargar_opciones() -> void:
 		ui.vehiculo = v if v in ModeloVehiculo.IDS else "buggy"
 		var ni: String = c.get_value("juego", "nivel", "bronce")
 		ui.nivel = ni if ni in Contenido.NIVELES else "bronce"
-		sonido.activo = c.get_value("juego", "sonido", true)
+		calidad = c.get_value("juego", "calidad", "auto")
+		sonido.modo = clampi(c.get_value("juego", "sonido_modo", 0), 0, 2)
+		ui.modo_sonido(sonido.modo)
 
 func _guardar_opciones() -> void:
 	var c := ConfigFile.new()
@@ -566,5 +671,6 @@ func _guardar_opciones() -> void:
 	c.set_value("juego", "avatar", ui.avatar)
 	c.set_value("juego", "vehiculo", ui.vehiculo)
 	c.set_value("juego", "nivel", ui.nivel)
-	c.set_value("juego", "sonido", sonido.activo)
+	c.set_value("juego", "calidad", calidad)
+	c.set_value("juego", "sonido_modo", sonido.modo)
 	c.save("user://opciones.cfg")

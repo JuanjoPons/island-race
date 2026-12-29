@@ -8,6 +8,8 @@ signal bidon_recogido
 signal averiado
 signal reparado
 signal fuera_de_pista
+signal aterriza(fuerza: float)
+signal turbo_encendido
 
 var circuito: Circuito
 var modelo: ModeloVehiculo
@@ -33,6 +35,7 @@ var _giro := 0.0
 var _y_suelo := 0.0
 var _espera_bidon: Array[float] = []
 var _rodar := 0.0
+var _frena := 0.0
 var _polvo: Array[CPUParticles3D] = []
 
 func preparar(c: Circuito) -> void:
@@ -81,6 +84,17 @@ func preparar(c: Circuito) -> void:
 		p.mesh = q
 		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		p.emitting = false
+		if Detalle.activo:
+			# Nube irregular a partir de ruido, más suave y numerosa
+			m.albedo_texture = _nube()
+			p.amount = 44
+			p.lifetime = 1.5
+			p.scale_amount_min = 1.0
+			p.scale_amount_max = 2.6
+			p.angle_min = 0.0
+			p.angle_max = 360.0
+			g.set_color(0, Color(0.52, 0.38, 0.28, 0.34))
+			g.set_color(1, Color(0.66, 0.55, 0.45, 0.0))
 		add_child(p)
 		_polvo.append(p)
 
@@ -96,6 +110,19 @@ func vestir(nuevo_tipo: String, nuevo_avatar: String) -> void:
 	add_child(modelo)
 	if circuito:
 		_postura(1.0)
+
+static func _nube() -> ImageTexture:
+	var r := FastNoiseLite.new()
+	r.frequency = 0.035
+	r.fractal_octaves = 4
+	var im := Image.create_empty(96, 96, true, Image.FORMAT_RGBA8)
+	for y in 96:
+		for x in 96:
+			var d := Vector2(x - 47.5, y - 47.5).length() / 48.0
+			var a := clampf((1.0 - d) * 1.5 + r.get_noise_2d(x, y) * 1.1 - 0.25, 0.0, 1.0) * smoothstep(1.0, 0.6, d)
+			im.set_pixel(x, y, Color(1, 1, 1, a))
+	im.generate_mipmaps()
+	return ImageTexture.create_from_image(im)
 
 func a_la_salida() -> void:
 	indice = circuito.n - 4
@@ -131,6 +158,16 @@ func derecha() -> Vector2:
 func rapidez() -> float:
 	return vel.dot(adelante())
 
+## Cuánto patinan las ruedas, de 0 a 1: por el deslizamiento, el giro mantenido o la frenada
+func patina() -> float:
+	if bloqueado or not en_suelo or t_rescate > 0.0:
+		return 0.0
+	var v := absf(rapidez())
+	var d := clampf((absf(vel.dot(derecha())) - 0.8) / 2.4, 0.0, 1.0)
+	var g := clampf((absf(_giro) - 0.7) / 0.3, 0.0, 1.0) * clampf((v - 9.0) / 12.0, 0.0, 1.0) * 0.8
+	var f := clampf((v - 5.0) / 12.0, 0.0, 1.0) * 0.7 if _frena > 0.0 and rapidez() > 0.0 else 0.0
+	return maxf(maxf(d * clampf(v / 6.0, 0.0, 1.0), g), f)
+
 func pedir_rescate() -> void:
 	if t_rescate <= 0.0:
 		t_rescate = Ajustes.RESCATE_DURACION
@@ -142,6 +179,7 @@ func usar_turbo() -> bool:
 	if bidones > 0 and t_turbo <= 0.0 and t_averia <= 0.0 and t_rescate <= 0.0:
 		bidones -= 1
 		t_turbo = Ajustes.TURBO_DURACION
+		turbo_encendido.emit()
 		return true
 	return false
 
@@ -156,6 +194,7 @@ func paso(dt: float, gas: float, freno: float, giro: float) -> void:
 		gas = 0.0
 		freno = 0.0
 		giro = 0.0
+	_frena = freno
 	t_turbo = maxf(t_turbo - dt, 0.0)
 	if t_averia > 0.0:
 		t_averia -= dt
@@ -221,7 +260,8 @@ func paso(dt: float, gas: float, freno: float, giro: float) -> void:
 	_postura(dt)
 	for p in _polvo:
 		p.emitting = en_suelo and absf(vf) > 6.0
-		p.initial_velocity_max = 1.5 + absf(vf) * 0.09
+		p.initial_velocity_max = 1.5 + absf(vf) * 0.09 + patina() * 2.5
+		p.spread = 25.0 + patina() * 30.0
 
 func _situar() -> void:
 	var nuevo := circuito.cercano(position.x, position.z, indice)
@@ -298,6 +338,8 @@ func _vertical(dt: float) -> void:
 		if position.y <= h:
 			position.y = h
 			en_suelo = true
+			if vy < -2.5:
+				aterriza.emit(-vy)
 			vy = 0.0
 	_y_suelo = h
 
