@@ -65,13 +65,13 @@ func _vaciar() -> void:
 		_vaciar(), JSON.stringify(c))
 
 func clasificacion(clase: String, vehiculo: String, nivel: String, fin: Callable) -> void:
-	_pedir("%s?clase=%s&vehiculo=%s&nivel=%s&circuito=%s" % [url, clase.uri_encode(), vehiculo, nivel, Ajustes.CIRCUITO], fin)
+	_pedir("%s?clase=%s&vehiculo=%s&nivel=%s&circuito=%s" % [url, clase.uri_encode(), vehiculo, nivel, Ajustes.circuito], fin)
 
 ## Descarga la carrera de un compañero y la entrega lista para correr contra ella.
 func fantasma(clase: String, id: String, fin: Callable) -> void:
 	_pedir("%s?clase=%s&fantasma=%s" % [url, clase.uri_encode(), id.uri_encode()], func(r: Dictionary):
 		var marcas := Fantasma.desempaquetar(str(r.get("datos", "")))
-		if not r.get("ok", false) or marcas.is_empty() or r.get("circuito", "") != Ajustes.CIRCUITO or not r.get("vehiculo", "") in ModeloVehiculo.IDS:
+		if not r.get("ok", false) or marcas.is_empty() or r.get("circuito", "") != Ajustes.circuito or not r.get("vehiculo", "") in ModeloVehiculo.IDS:
 			fin.call({})
 			return
 		var p := PackedFloat32Array()

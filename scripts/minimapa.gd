@@ -13,7 +13,7 @@ func preparar(c: Circuito) -> void:
 	_linea.append(_linea[0])
 
 func _a(p: Vector3) -> Vector2:
-	return Vector2(p.x / 480.0 + 0.5, p.z / 480.0 + 0.5) * size
+	return Vector2(p.x / circuito.escala_mapa + 0.5, p.z / circuito.escala_mapa + 0.5) * size
 
 func _process(_d: float) -> void:
 	if is_visible_in_tree():

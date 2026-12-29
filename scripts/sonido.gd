@@ -23,6 +23,7 @@ var _capas: Array[AudioStreamPlayer] = []
 var _bucle := {}                   # nombre -> reproductor continuo
 var _suelto := {}                  # nombre -> reproductor de un solo golpe
 var _musica := ""
+var _gaviota := 4.0
 static var _despierto := false            # El navegador no deja sonar nada hasta el primer clic o tecla
 
 func _ready() -> void:
@@ -31,9 +32,9 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		_capas.append(p)
 		add_child(p)
-	for n in ["rodar", "derrape", "ambiente", "musica_menu", "musica_carrera", "viento"]:
+	for n in ["rodar", "derrape", "ambiente", "musica_menu", "musica_carrera", "viento", "costa"]:
 		_bucle[n] = _nuevo(n, ".wav" if n == "viento" else ".ogg", true)
-	for n in ["golpe1", "golpe2", "salto", "taller", "turbo", "averia", "publico"]:
+	for n in ["golpe1", "golpe2", "salto", "taller", "turbo", "averia", "publico", "chapuzon", "gaviota"]:
 		_suelto[n] = _nuevo(n, ".ogg", false)
 	for n in ["semaforo", "salida", "control", "recoge", "acierto", "fallo", "pregunta", "meta", "boton"]:
 		_suelto[n] = _nuevo(n, ".wav", false)
@@ -128,8 +129,16 @@ func mezclar(dt: float, coche: Vehiculo, gas: float, en_marcha: bool, musica: St
 	_nivel(_bucle.rodar, clampf(v / 34.0, 0.0, 1.0) * (0.55 - 0.2 * patina) * tension if suelo else 0.0, dt)
 	_bucle.derrape.pitch_scale = 0.86 + 0.10 * patina + v * 0.004
 	_nivel(_bucle.derrape, patina * 0.66 * tension if suelo else 0.0, dt, 14.0)
-	_nivel(_bucle.viento, pow(clampf(v / 45.0, 0.0, 1.0), 2.0) * 0.42 * tension if en_marcha else 0.0, dt, 4.0)
-	_nivel(_bucle.ambiente, 0.16 if en_marcha else 0.32, dt, 2.0)
+	var mar := coche.circuito.mar_cerca(coche.indice) if coche.circuito else 0.0
+	var racha := coche.circuito.viento(coche.indice).length() / 9.0 if coche.circuito else 0.0
+	_nivel(_bucle.viento, maxf(pow(clampf(v / 45.0, 0.0, 1.0), 2.0) * 0.42, racha * 0.55) * tension if en_marcha else 0.0, dt, 4.0)
+	_nivel(_bucle.ambiente, (0.16 if en_marcha else 0.32) * (1.0 - 0.8 * mar), dt, 2.0)
+	_nivel(_bucle.costa, mar * (0.42 if en_marcha else 0.6), dt, 1.6)
+	if mar > 0.3:
+		_gaviota -= dt * mar
+		if _gaviota < 0.0:
+			_gaviota = randf_range(7.0, 19.0)
+			toca("gaviota", randf_range(-26.0, -17.0), randf_range(0.9, 1.12))
 	_musica = musica
 	for n in ["musica_menu", "musica_carrera"]:
 		_nivel(_bucle[n], (lerpf(0.14, 0.62, tension) if n == "musica_carrera" else 0.55) if n == _musica and modo == TODO else 0.0, dt, 2.5)

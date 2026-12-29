@@ -25,10 +25,30 @@ const OBSTACULOS := [
 	[0.085, 3.0, true], [0.155, -3.4, false], [0.235, 2.6, true], [0.325, -2.8, true], [0.405, 3.2, false],
 	[0.475, -2.4, true], [0.53, 3.0, true], [0.615, -3.2, false], [0.695, 2.4, true], [0.765, -3.0, false],
 	[0.835, 2.8, true], [0.915, -2.6, true]]
+## Barreras de acebuche al final de algunos tramos de pared: [fracción de vuelta, lado]
+const BARRERAS := [[0.115, -1.0], [0.345, 1.0], [0.64, -1.0], [0.85, 1.0]]
 const VIOLETA := Color("a92bff")
 ## Aros de turbo: [fracción de vuelta, desplazamiento lateral]
 const BIDONES := [[0.12, -2.0], [0.37, 2.0], [0.57, -2.5], [0.79, 2.5]]
 const SALTOS := [[0.265, 2.1], [0.505, 2.5], [0.725, 2.2]]
+
+# Lo que cambia de un circuito a otro. Cada circuito nuevo es una clase que hereda de esta.
+var puntos: Array[Vector2] = PUNTOS
+var muros := MUROS
+var obstaculos := OBSTACULOS
+var aros := BIDONES
+var saltos := SALTOS
+var barreras := BARRERAS
+var escala_mapa := 480.0
+var con_mar := false               # El coche puede caer al agua
+var ventoso := false
+var n_hierba := 24000
+var tinte_hierba := Vector3(0.95, 0.92, 0.78)
+var luz := {"cielo": "cielo", "giro": 0.2826, "fuerza": 1.25, "ambiente": 1.15, "exposicion": 1.25, "niebla": Color("a9b4bb"), "densidad": 0.0015,
+	"sol": Vector3(-24, -128, 0), "color": Color("ffdfb4"), "energia": 2.3, "sol_ligero": Vector3(-42, -128, 0), "color_ligero": Color("fff0d2")}
+
+## Circuitos disponibles, en el orden del menú. El identificador también separa marcas, fantasmas y clasificaciones.
+const IDS := ["es_pla_1", "tramontana_1"]
 
 var pts := PackedVector3Array()
 var tan := PackedVector2Array()
@@ -64,10 +84,10 @@ func generar() -> void:
 
 func _trazar() -> void:
 	var fino := PackedVector2Array()
-	var m := PUNTOS.size()
+	var m := puntos.size()
 	for i in m:
 		for k in 60:
-			fino.append(PUNTOS[i].cubic_interpolate(PUNTOS[(i + 1) % m], PUNTOS[(i - 1 + m) % m], PUNTOS[(i + 2) % m], k / 60.0))
+			fino.append(puntos[i].cubic_interpolate(puntos[(i + 1) % m], puntos[(i - 1 + m) % m], puntos[(i + 2) % m], k / 60.0))
 	var total := 0.0
 	for i in fino.size():
 		total += fino[i].distance_to(fino[(i + 1) % fino.size()])
@@ -103,7 +123,7 @@ func _trazar() -> void:
 		for k in range(-12, 13):
 			s += bruto[(i + k + n) % n]
 		pts[i].y = s / 25.0
-	for salto in SALTOS:
+	for salto in saltos:
 		var c := int(salto[0] * n)
 		for k in range(-9, 4):
 			# Rampa larga de subida y caída corta
@@ -152,9 +172,29 @@ func _relieve() -> void:
 				lat[c] = signf(l) * sqrt(mejor[c]) if absf(l) < 0.01 else signf(l) * maxf(absf(l), sqrt(mejor[c]) * 0.98 if absf(a) >= 2.0 else 0.0)
 				h_pista += 0.35 * smoothstep(5.5, 8.0, absf(lat[c]))
 				h = lerpf(h_pista, h + 1.0, smoothstep(10.0, 34.0, absf(lat[c])))
-			var borde := Vector2(x / 350.0, z / 290.0).length()
-			borde += 0.05 * _ruido.get_noise_2d(x * 3.0 + 900.0, z * 3.0)
-			alt[c] = lerpf(h, -7.0, smoothstep(0.84, 1.02, borde))
+			alt[c] = _costa(x, z, h)
+
+## Baja el terreno hasta el mar en la orilla.
+func _costa(x: float, z: float, h: float) -> float:
+	var borde := Vector2(x / 350.0, z / 290.0).length()
+	borde += 0.05 * _ruido.get_noise_2d(x * 3.0 + 900.0, z * 3.0)
+	return lerpf(h, -7.0, smoothstep(0.84, 1.02, borde))
+
+## Empuje del viento en m/s² (x, z) en ese punto de la pista.
+func viento(_i: int) -> Vector2:
+	return Vector2.ZERO
+
+## Movimiento del decorado en cada fotograma.
+func animar(_dt: float, _camara: Camera3D, _i: int) -> void:
+	pass
+
+## Cuánto se oye el mar, de 0 a 1.
+func mar_cerca(_i: int) -> float:
+	return 0.0
+
+## Si se puede plantar algo ahí.
+func _vale(_x: float, _z: float) -> bool:
+	return true
 
 func altura(x: float, z: float) -> float:
 	var fx := clampf((x + TAM.x * 0.5) / CELDA, 0.0, NX - 1.001)
@@ -195,7 +235,7 @@ func rumbo(i: int) -> float:
 
 func hay_muro(i: int, lado: int) -> bool:
 	var f := float(posmod(i, n)) / n
-	for m in MUROS:
+	for m in muros:
 		if m[0] == lado and f >= m[1] and f <= m[2]:
 			return true
 	return false
@@ -236,7 +276,7 @@ func _malla_terreno() -> void:
 	var im := Image.create_from_data(NX, NZ, false, Image.FORMAT_RF, lat.to_byte_array())
 	im.convert(Image.FORMAT_RH)
 	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/d_terreno.gdshader") if Detalle.activo else preload("res://shaders/terreno.gdshader")
+	mat.shader = _shader_terreno()
 	if Detalle.activo:
 		for par in [["tierra", "tierra_alb"], ["tierra_n", "tierra_nrm"], ["hierbas", "hierbas_alb"], ["piedras", "piedras_alb"], ["piedras_n", "piedras_nrm"]]:
 			mat.set_shader_parameter(par[0], Detalle.tex(par[1]))
@@ -246,6 +286,9 @@ func _malla_terreno() -> void:
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	_pon(m, mat, false)
+
+func _shader_terreno() -> Shader:
+	return load("res://shaders/d_terreno.gdshader") if Detalle.activo else preload("res://shaders/terreno.gdshader")
 
 func _pon(m: Mesh, mat: Material, sombra := true) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -276,7 +319,7 @@ func _muros_detalle() -> void:
 	for k in range(1, 8):
 		largo_v.append(largo_v[-1] + perfil[k - 1].distance_to(perfil[k]))
 	var nv := 0
-	for m in MUROS:
+	for m in muros:
 		var i0 := int(m[1] * n)
 		var i1 := int(m[2] * n)
 		for i in range(i0, i1 + 1):
@@ -336,16 +379,16 @@ func _hierba_detalle() -> void:
 			st.set_color(Color(0.50 + 0.5 * a, 0.50 + 0.5 * a, 0.50 + 0.5 * a, a))
 			st.add_vertex(v[q][0])
 	var malla := st.commit()
-	malla.surface_set_material(0, Detalle.hoja("hierba", Vector3(0.95, 0.92, 0.78), 0.05))
+	malla.surface_set_material(0, Detalle.hoja("hierba", tinte_hierba, 0.16 if ventoso else 0.05))
 	var s: Array[Transform3D] = []
-	for i in 24000:
+	for i in n_hierba:
 		var k := azar.randi_range(0, n - 1)
 		var lado := 1.0 if azar.randf() < 0.5 else -1.0
 		var l := lado * (6.3 + 15.0 * pow(azar.randf(), 1.35))
 		if absf(absf(l) - Ajustes.DIST_MURO) < 0.55 and hay_muro(k, int(lado)):
 			continue
 		var p := punto(k, l)
-		if _ruido.get_noise_2d(p.x * 9.0, p.z * 9.0) < -0.34 or p.y < 2.6:
+		if _ruido.get_noise_2d(p.x * 9.0, p.z * 9.0) < -0.34 or p.y < 2.6 or not _vale(p.x, p.z):
 			continue
 		var e := azar.randf_range(0.35, 0.80) * (0.75 if absf(l) < 7.2 else 1.0)
 		s.append(Transform3D(Basis(Vector3.UP, azar.randf() * TAU).scaled(Vector3(e * 1.25, e, e * 1.25)), p - Vector3(0, 0.06, 0)))
@@ -356,7 +399,7 @@ func _hierba_detalle() -> void:
 		var x := azar.randf_range(-330, 330)
 		var z := azar.randf_range(-275, 275)
 		var y := altura(x, z)
-		if _lat_en(x, z) < 23.0 or y < 3.0 or _ruido.get_noise_2d(x * 2.5, z * 2.5) < -0.05:
+		if _lat_en(x, z) < 23.0 or y < 3.0 or _ruido.get_noise_2d(x * 2.5, z * 2.5) < -0.05 or not _vale(x, z):
 			continue
 		var e := azar.randf_range(0.7, 2.3)
 		q.append(Transform3D(Basis(Vector3.UP, azar.randf() * TAU).scaled(Vector3(e, e * azar.randf_range(0.7, 1.0), e)), Vector3(x, y - 0.1, z)))
@@ -372,7 +415,7 @@ func _muros() -> void:
 	var ix := PackedInt32Array()
 	# Perfil: base ancha y coronación estrecha
 	var perfil := [Vector2(-0.42, -0.6), Vector2(-0.3, 1.12), Vector2(0.3, 1.12), Vector2(0.42, -0.6)]
-	for m in MUROS:
+	for m in muros:
 		var i0 := int(m[1] * n)
 		var i1 := int(m[2] * n)
 		for i in range(i0, i1 + 1):
@@ -438,7 +481,7 @@ func _sitio(minimo: float, maximo: float, e0: float, e1: float, hundir: float) -
 		var z := _rng.randf_range(-265, 265)
 		var l := _lat_en(x, z)
 		var y := altura(x, z)
-		if l >= minimo and l <= maximo and y > 3.2:
+		if l >= minimo and l <= maximo and y > 3.2 and _vale(x, z):
 			var e := _rng.randf_range(e0, e1)
 			var b := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(e, e * _rng.randf_range(0.88, 1.15), e))
 			return Transform3D(b, Vector3(x, y - hundir * e, z))
@@ -583,7 +626,7 @@ func _elementos_pista() -> void:
 	roca.bola(Vector3(0, 0.35, 0), Vector3(1.0, 0.8, 0.9), Color("b3a78f"), 14, 0.2, 5, 7)
 	var m_paja: Mesh = Detalle.decorado("bala") if Detalle.activo else paja.malla(mat)
 	var m_roca: Mesh = Detalle.malla("piedra_2") if Detalle.activo else roca.malla(mat)
-	for o in OBSTACULOS:
+	for o in obstaculos:
 		var i := int(o[0] * n)
 		var mi := MeshInstance3D.new()
 		mi.mesh = m_paja if o[2] else m_roca
@@ -594,7 +637,7 @@ func _elementos_pista() -> void:
 			mi.position.y += 0.3
 		add_child(mi)
 		choques.append(Vector3(mi.position.x, mi.position.z, 0.75 if o[2] else 0.95))
-	for q in BIDONES:
+	for q in aros:
 		_aro_turbo(int(q[0] * n), q[1])
 	# Banderas de los puntos de control
 	for k in range(1, Ajustes.CONTROLES_POR_VUELTA):
@@ -686,7 +729,7 @@ func _aro_turbo(i: int, l: float) -> void:
 
 ## Barreras de acebuche al final de algunos tramos de pared
 func _barreras() -> void:
-	for q in [[0.115, -1.0], [0.345, 1.0], [0.64, -1.0], [0.85, 1.0]]:
+	for q in barreras:
 		var i := int(q[0] * n) + 1
 		var b := _pon(Detalle.decorado("barrera"), null)
 		b.material_override = null

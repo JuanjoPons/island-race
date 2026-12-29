@@ -8,10 +8,13 @@ signal bidon_recogido
 signal averiado
 signal reparado
 signal fuera_de_pista
+signal al_agua
 signal aterriza(fuerza: float)
 signal turbo_encendido
 
 var circuito: Circuito
+var _cae := false
+var _mojado := false
 var modelo: ModeloVehiculo
 var tipo := "buggy"
 var avatar := "nora"
@@ -171,7 +174,14 @@ func patina() -> float:
 func pedir_rescate() -> void:
 	if t_rescate <= 0.0:
 		t_rescate = Ajustes.RESCATE_DURACION
-		vel = Vector2.ZERO
+		# Con el mar justo al lado, el coche sigue hasta el agua
+		var hacia := circuito.der[indice] * signf(lateral)
+		_cae = circuito.con_mar and absf(lateral) > Ajustes.DIST_MURO and circuito.altura(position.x + hacia.x * 10.0, position.z + hacia.y * 10.0) < 0.6
+		if _cae:
+			vel += hacia * maxf(7.0 - vel.dot(hacia), 0.0)
+		_mojado = false
+		if not _cae:
+			vel = Vector2.ZERO
 		t_turbo = 0.0
 		fuera_de_pista.emit()
 
@@ -188,7 +198,10 @@ func paso(dt: float, gas: float, freno: float, giro: float) -> void:
 	if t_rescate > 0.0:
 		t_rescate -= dt
 		if t_rescate <= 0.0:
+			_cae = false
 			_colocar(7.0)
+		elif _cae:
+			_caer(dt)
 		return
 	if bloqueado:
 		gas = 0.0
@@ -243,6 +256,10 @@ func paso(dt: float, gas: float, freno: float, giro: float) -> void:
 		if not bloqueado:
 			var h1 := circuito.altura(position.x + f.x * 2.0, position.z + f.y * 2.0)
 			vf -= clampf((h1 - _y_suelo) * 0.5, -0.5, 0.5) * 6.0 * dt
+	if circuito.ventoso and not bloqueado:
+		var w := circuito.viento(indice)
+		vf += w.dot(f) * 0.35 * dt
+		vl += w.dot(r) * (1.0 if en_suelo else 0.4) * dt
 	vel = f * vf + r * vl
 	if bloqueado:
 		vel = Vector2.ZERO
@@ -254,7 +271,7 @@ func paso(dt: float, gas: float, freno: float, giro: float) -> void:
 	_muros(antes)
 	_choques()
 	_vertical(dt)
-	if absf(lateral) > Ajustes.DIST_FUERA:
+	if absf(lateral) > Ajustes.DIST_FUERA or (circuito.con_mar and position.y < 0.0):
 		pedir_rescate()
 	_rodar += vf * dt / modelo.radio
 	_postura(dt)
@@ -262,6 +279,28 @@ func paso(dt: float, gas: float, freno: float, giro: float) -> void:
 		p.emitting = en_suelo and absf(vf) > 6.0
 		p.initial_velocity_max = 1.5 + absf(vf) * 0.09 + patina() * 2.5
 		p.spread = 25.0 + patina() * 30.0
+
+## Caída por el acantilado: sigue en el aire hasta el agua mientras se resuelve la pregunta.
+func _caer(dt: float) -> void:
+	en_suelo = false
+	position.x += vel.x * dt
+	position.z += vel.y * dt
+	vy = maxf(vy - 18.0 * dt, -24.0)
+	position.y += vy * dt
+	var h := circuito.altura(position.x, position.z)
+	if position.y < h and h > 0.0:
+		position.y = h
+		vy = maxf(vy, -9.0)
+	if position.y < 0.0:
+		if not _mojado:
+			_mojado = true
+			al_agua.emit()
+		vel *= exp(-3.5 * dt)
+		# Flota a media altura y se balancea
+		vy = lerpf(vy, (-0.85 + 0.15 * sin(Time.get_ticks_msec() * 0.003) - position.y) * 3.0, 1.0 - exp(-7.0 * dt))
+	_postura(dt)
+	for p in _polvo:
+		p.emitting = false
 
 func _situar() -> void:
 	var nuevo := circuito.cercano(position.x, position.z, indice)

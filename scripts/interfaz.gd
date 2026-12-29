@@ -11,6 +11,7 @@ signal aspecto
 signal pulsado
 signal cambiar_sonido
 signal cambiar_graficos
+signal cambiar_circuito(id: String)
 
 const AZUL := Color("0b3247")
 const MAR := Color("1583b5")
@@ -42,6 +43,7 @@ var _barras: Array[ProgressBar] = []
 var _b_avatar := {}
 var _b_vehiculo := {}
 var _b_nivel := {}
+var _b_circuito := {}
 var _lista_materias := OptionButton.new()
 var _indice_materia := 0
 var _b_errores: Button
@@ -288,7 +290,7 @@ func _hacer_menu() -> void:
 	_paso2.add_child(texto("ISLAND RACE", 64, Color.WHITE, TITULAR))
 	_subtitulo = texto("", 22, NARANJA)
 	_paso2.add_child(_subtitulo)
-	_paso2.add_child(_hueco(4))
+	_opciones(_paso2, Circuito.IDS, "p_", _b_circuito, func(k): cambiar_circuito.emit(k), 2)
 	_paso2.add_child(texto("materia", 20, ARENA))
 	_lista_materias.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_lista_materias.item_selected.connect(func(i): materia = _lista_materias.get_item_text(i); opciones.emit())
@@ -439,7 +441,7 @@ func revisar_clase() -> void:
 					_clase_revisada = "mal:" + c
 					if c == codigo():
 						revisar_clase())
-	_subtitulo.text = Textos.t(aviso if aviso != "" else "circuito")
+	_subtitulo.text = Textos.t(aviso if aviso != "" else "d_" + Ajustes.circuito)
 	_subtitulo.add_theme_color_override("font_color", NARANJA if aviso == "" else Color("ff9a7a"))
 
 func _aviso_lista(clave: String) -> void:
@@ -459,7 +461,7 @@ func _bajar_companero(i: int) -> void:
 func _ver_clasificacion() -> void:
 	_menu.visible = false
 	_abrir_panel("clasificacion", 900)
-	_caja.add_child(texto("%s · %s" % [Textos.t("v_" + vehiculo), Textos.t("n_" + nivel)], 22, NARANJA))
+	_caja.add_child(texto("%s · %s · %s" % [Textos.t("p_" + Ajustes.circuito), Textos.t("v_" + vehiculo), Textos.t("n_" + nivel)], 22, NARANJA))
 	var zona := HBoxContainer.new()
 	zona.custom_minimum_size.y = 330
 	zona.add_theme_constant_override("separation", 36)
@@ -582,7 +584,7 @@ func menu(paso := 1) -> void:
 	_hud.visible = false
 	_panel.visible = false
 	_menu.visible = true
-	for par in [[_b_rival, rival], [_b_avatar, avatar], [_b_vehiculo, vehiculo], [_b_nivel, nivel]]:
+	for par in [[_b_rival, rival], [_b_avatar, avatar], [_b_vehiculo, vehiculo], [_b_nivel, nivel], [_b_circuito, Ajustes.circuito]]:
 		for k in par[0]:
 			par[0][k].set_pressed_no_signal(k == par[1])
 	poner_materias()

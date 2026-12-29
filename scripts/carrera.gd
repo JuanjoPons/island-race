@@ -2,10 +2,14 @@ extends Node3D
 ## Dirige el juego: menú, cuenta atrás, carrera, pausa y meta.
 
 enum { CARGA, MENU, CUENTA, CARRERA, PAUSA, FIN, INCIDENCIA }
-const REFERENCIA := "res://datos/referencia_%s.fantasma"
+
+## Archivo con la carrera de referencia del circuito elegido
+static func referencia(vehiculo: String) -> String:
+	return "res://datos/referencia_%s%s.fantasma" % ["" if Ajustes.circuito == "es_pla_1" else Ajustes.circuito.trim_suffix("_1") + "_", vehiculo]
+static var _paso_inicial := 1      # Al cambiar de circuito o de gráficos se vuelve a la misma pantalla
 
 var estado := CARGA
-var circuito := Circuito.new()
+var circuito: Circuito
 var coche := Vehiculo.new()
 var fantasma := Fantasma.new()
 var ui := Interfaz.new()
@@ -52,6 +56,9 @@ func _ready() -> void:
 	_cargar_opciones()
 	if _args.has("ligero"):
 		calidad = "ligera"
+	if _args.has("circuito"):
+		Ajustes.circuito = _args.circuito
+	circuito = Tramontana.new() if Ajustes.circuito == "tramontana_1" else Circuito.new()
 	Detalle.activo = calidad == "auto" or calidad == "alta"
 	ui.modo_graficos(Detalle.activo)
 	add_child(ui)
@@ -89,9 +96,12 @@ func _ready() -> void:
 	ui.pulsado.connect(func(): sonido.toca("boton", -8.0))
 	ui.cambiar_sonido.connect(_cambiar_sonido)
 	ui.cambiar_graficos.connect(_cambiar_graficos)
+	ui.cambiar_circuito.connect(_cambiar_circuito)
+	coche.al_agua.connect(func(): sonido.toca("chapuzon", -1.0); _salpicar())
 	coche.reparado.connect(func(): sonido.toca("taller", -5.0); ui.aviso(Textos.t("reparado"), 1.5, Color("9be36b")))
 	coche.fuera_de_pista.connect(func(): _preguntar("fuera"))
-	menu()
+	menu(_paso_inicial)
+	_paso_inicial = 1
 	_buscar_hoja()
 	if _args.has("prueba"):
 		_registrar_prueba()
@@ -105,23 +115,23 @@ func _ready() -> void:
 
 func _ambiente_detalle() -> void:
 	var cielo := ShaderMaterial.new()
-	cielo.shader = load("res://shaders/d_cielo.gdshader")
-	cielo.set_shader_parameter("foto", Detalle.tex("cielo"))
-	cielo.set_shader_parameter("giro", 0.2826)
-	cielo.set_shader_parameter("fuerza", 1.25)
+	cielo.shader = load("res://shaders/%s.gdshader" % circuito.luz.get("shader", "d_cielo"))
+	cielo.set_shader_parameter("foto", Detalle.tex(circuito.luz.cielo))
+	cielo.set_shader_parameter("giro", circuito.luz.giro)
+	cielo.set_shader_parameter("fuerza", circuito.luz.fuerza)
 	var am := Environment.new()
 	am.background_mode = Environment.BG_SKY
 	am.sky = Sky.new()
 	am.sky.sky_material = cielo
 	am.sky.radiance_size = Sky.RADIANCE_SIZE_128
 	am.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	am.ambient_light_energy = 1.15
+	am.ambient_light_energy = circuito.luz.ambiente
 	am.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	am.tonemap_mode = Environment.TONE_MAPPER_AGX
-	am.tonemap_exposure = 1.25
+	am.tonemap_exposure = circuito.luz.exposicion
 	am.fog_enabled = true
-	am.fog_light_color = Color("a9b4bb")
-	am.fog_density = 0.0015
+	am.fog_light_color = circuito.luz.niebla
+	am.fog_density = circuito.luz.densidad
 	am.fog_sun_scatter = 0.25
 	am.fog_sky_affect = 0.0
 	am.adjustment_enabled = true
@@ -134,9 +144,9 @@ func _ambiente_detalle() -> void:
 	var w := WorldEnvironment.new()
 	w.environment = am
 	add_child(w)
-	sol.rotation_degrees = Vector3(-24, -128, 0)
-	sol.light_color = Color("ffdfb4")
-	sol.light_energy = 2.3
+	sol.rotation_degrees = circuito.luz.sol
+	sol.light_color = circuito.luz.color
+	sol.light_energy = circuito.luz.energia
 	sol.shadow_enabled = true
 	sol.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sol.directional_shadow_max_distance = 95.0
@@ -170,8 +180,8 @@ func _ambiente() -> void:
 	var w := WorldEnvironment.new()
 	w.environment = am
 	add_child(w)
-	sol.rotation_degrees = Vector3(-42, -128, 0)
-	sol.light_color = Color("fff0d2")
+	sol.rotation_degrees = circuito.luz.sol_ligero
+	sol.light_color = circuito.luz.color_ligero
 	sol.light_energy = 0.95
 	sol.shadow_enabled = true
 	sol.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
@@ -192,7 +202,14 @@ func _cambiar_graficos() -> void:
 	calidad = "ligera" if Detalle.activo else "alta"
 	_recargar()
 
+func _cambiar_circuito(id: String) -> void:
+	if id == Ajustes.circuito or estado != MENU:
+		return
+	Ajustes.circuito = id
+	_recargar.call_deferred()
+
 func _recargar() -> void:
+	_paso_inicial = 2 if ui._paso2.visible else 1
 	_guardar_opciones()
 	Detalle.activo = calidad == "auto" or calidad == "alta"
 	get_tree().reload_current_scene()
@@ -279,13 +296,13 @@ func iniciar() -> void:
 		rival = Fantasma.leer(Fantasma.ruta(_alias(), ui.vehiculo))
 		sin_marca = rival.is_empty()
 	if ui.rival == "ref" or sin_marca:
-		rival = Fantasma.leer(REFERENCIA % ui.vehiculo)
+		rival = Fantasma.leer(referencia(ui.vehiculo))
 	var sin_companero := false
 	if ui.rival == "companero":
 		rival = ui.companero
 		sin_companero = rival.is_empty()
 		if sin_companero:
-			rival = Fantasma.leer(REFERENCIA % ui.vehiculo)
+			rival = Fantasma.leer(referencia(ui.vehiculo))
 	fantasma.cargar(rival)
 	_respuestas.clear()
 	ui.reto.cancelar()
@@ -388,6 +405,7 @@ func _physics_process(dt: float) -> void:
 			_progreso()
 			_incidencias()
 			_sentido(dt)
+			_rafaga()
 			# Recuerda la tecla hasta que se use el turbo por primera vez
 			if coche.bidones > 0 and not _turbo_usado and coche.t_turbo <= 0.0 and coche.t_averia <= 0.0 and coche.t_rescate <= 0.0 and ui.libre() and not ui.reto.activo:
 				ui.aviso(Textos.t("bidon"), 0.4, Interfaz.VIOLETA)
@@ -485,14 +503,14 @@ func _preparar_envio() -> bool:
 
 func _carrera_actual() -> Dictionary:
 	return {"clase": ui.codigo(), "alias": _alias(), "avatar": ui.avatar, "vehiculo": ui.vehiculo, "nivel": ui.nivel, "materia": ui.materia,
-		"circuito": Ajustes.CIRCUITO, "tiempo": snappedf(tiempo, 0.001), "vuelta": snappedf(mejor_vuelta, 0.001), "pista": _final.pista, "saber": _final.saber,
+		"circuito": Ajustes.circuito, "tiempo": snappedf(tiempo, 0.001), "vuelta": snappedf(mejor_vuelta, 0.001), "pista": _final.pista, "saber": _final.saber,
 		"id": _final.id, "parciales": Array(grabacion.parciales).map(func(x): return snappedf(x, 0.001)), "fantasma": Fantasma.empaquetar(grabacion.marcas),
 		"respuestas": _respuestas.map(func(f): return {"id": f.id, "materia": f.materia, "area": f.area, "nivel": f.nivel, "tipo": f.tipo, "uso": f.uso,
 			"pregunta": f.pregunta, "acierto": f.acierto, "segundos": f.segundos})}
 
 ## 100 puntos por igualar la marca de referencia; cada 1 % más lento resta uno, con un mínimo de 20.
 func _puntos_pista() -> int:
-	var ref := Fantasma.leer(REFERENCIA % ui.vehiculo)
+	var ref := Fantasma.leer(referencia(ui.vehiculo))
 	if ref.is_empty():
 		return 100
 	return clampi(roundi(100.0 - (tiempo / float(ref.tiempo) - 1.0) * 100.0), 20, 100)
@@ -527,7 +545,7 @@ func _penalizar(uso: String) -> void:
 		ui.aviso(Textos.t("averia"), Ajustes.AVERIA_DURACION, Color("ff9a7a"))
 	else:
 		coche.t_rescate = Ajustes.RESCATE_DURACION
-		ui.aviso(Textos.t("fuera"), Ajustes.RESCATE_DURACION, Color("ff9a7a"))
+		ui.aviso(Textos.t("agua" if coche._cae else "fuera"), Ajustes.RESCATE_DURACION, Color("ff9a7a"))
 
 func _incidencias() -> void:
 	if _incidencia >= Ajustes.INCIDENCIAS.size() or ui.reto.activo or coche.t_rescate > 0.0 or not coche.en_suelo:
@@ -627,6 +645,57 @@ func _buscar_hoja() -> void:
 			ui.poner_materias())
 	h.request(url)
 
+var _en_rafaga := false
+## Avisa al entrar en una zona de viento y dice hacia dónde empuja.
+func _rafaga() -> void:
+	if not circuito.ventoso:
+		return
+	var w := circuito.viento(coche.indice)
+	if w.length() < 1.0:
+		_en_rafaga = false
+	elif not _en_rafaga and ui.libre() and not ui.reto.activo:
+		_en_rafaga = true
+		var frente := w.dot(coche.adelante())
+		var lado := w.dot(coche.derecha())
+		var clave := "v_derecha" if lado > 0.0 else "v_izquierda"
+		if absf(frente) > absf(lado) * 1.3:
+			clave = "v_cola" if frente > 0.0 else "v_cara"
+		ui.aviso(Textos.t(clave), 1.8, Color("bfe9ff"))
+
+## Columna de agua al caer al mar
+func _salpicar() -> void:
+	var p := CPUParticles3D.new()
+	p.amount = 70
+	p.lifetime = 1.6
+	p.one_shot = true
+	p.explosiveness = 0.92
+	p.direction = Vector3.UP
+	p.spread = 32.0
+	p.initial_velocity_min = 5.0
+	p.initial_velocity_max = 13.0
+	p.gravity = Vector3(0, -12, 0)
+	p.scale_amount_min = 0.7
+	p.scale_amount_max = 2.0
+	var q := QuadMesh.new()
+	q.size = Vector2(1.5, 1.5)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.vertex_color_use_as_albedo = true
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.billboard_keep_scale = true
+	m.albedo_texture = Vehiculo._nube()
+	q.material = m
+	p.mesh = q
+	var g := Gradient.new()
+	g.set_color(0, Color(0.93, 0.98, 1.0, 0.8))
+	g.set_color(1, Color(0.85, 0.95, 1.0, 0.0))
+	p.color_ramp = g
+	p.position = Vector3(coche.position.x, 0.2, coche.position.z)
+	p.finished.connect(p.queue_free)
+	add_child(p)
+	p.emitting = true
+
 func _sentido(dt: float) -> void:
 	if coche.rapidez() > 4.0 and coche.adelante().dot(circuito.tan[coche.indice]) < -0.4:
 		_contrario += dt
@@ -650,6 +719,7 @@ func _process(dt: float) -> void:
 		_camara(dt)
 	for b in circuito.bidones:
 		b.get_node("Rayo").rotation.y += dt * 2.6
+	circuito.animar(dt, camara, coche.indice)
 
 ## De frente al coche y al piloto, con un vaivén lento. Los deja a la derecha del panel.
 func _camara_fija(lejos: float, vaiven: float) -> void:
@@ -673,7 +743,7 @@ func _camara(dt: float) -> void:
 	if dt > 1.0 or _pos_cam.distance_to(meta) > 25.0:
 		_pos_cam = meta
 	_pos_cam = _pos_cam.lerp(meta, 1.0 - exp(-dt * 9.0))
-	var suelo := circuito.altura(_pos_cam.x, _pos_cam.z) + 1.1
+	var suelo := maxf(circuito.altura(_pos_cam.x, _pos_cam.z), 0.4) + 1.1
 	_pos_cam.y = maxf(_pos_cam.y, suelo)
 	_temblor = move_toward(_temblor, 0.0, dt * 0.9)
 	camara.position = _pos_cam + Vector3(randf() - 0.5, randf() - 0.5, 0) * _temblor
@@ -705,6 +775,8 @@ func _cargar_opciones() -> void:
 		ui.vehiculo = v if v in ModeloVehiculo.IDS else "buggy"
 		var ni: String = c.get_value("juego", "nivel", "bronce")
 		ui.nivel = ni if ni in Contenido.NIVELES else "bronce"
+		var ci: String = c.get_value("juego", "circuito", "es_pla_1")
+		Ajustes.circuito = ci if ci in Circuito.IDS else "es_pla_1"
 		calidad = c.get_value("juego", "calidad", "auto")
 		sonido.modo = clampi(c.get_value("juego", "sonido_modo", 0), 0, 2)
 		ui.modo_sonido(sonido.modo)
@@ -719,6 +791,7 @@ func _guardar_opciones() -> void:
 	c.set_value("juego", "avatar", ui.avatar)
 	c.set_value("juego", "vehiculo", ui.vehiculo)
 	c.set_value("juego", "nivel", ui.nivel)
+	c.set_value("juego", "circuito", Ajustes.circuito)
 	c.set_value("juego", "calidad", calidad)
 	c.set_value("juego", "sonido_modo", sonido.modo)
 	c.save("user://opciones.cfg")

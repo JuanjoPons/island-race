@@ -33,11 +33,12 @@ func cargar(d: Dictionary) -> void:
 	add_child(_modelo)
 
 static func nuevo(alias: String, vehiculo: String, avatar: String) -> Dictionary:
-	return {"circuito": Ajustes.CIRCUITO, "alias": alias, "vehiculo": vehiculo, "avatar": avatar, "tiempo": 0.0, "parciales": PackedFloat32Array(), "marcas": PackedFloat32Array()}
+	return {"circuito": Ajustes.circuito, "alias": alias, "vehiculo": vehiculo, "avatar": avatar, "tiempo": 0.0, "parciales": PackedFloat32Array(), "marcas": PackedFloat32Array()}
 
-## El buggy conserva el nombre de archivo de la primera versión del juego.
+## El buggy en Es Pla conserva el nombre de archivo de la primera versión del juego.
 static func ruta(alias: String, vehiculo := "buggy") -> String:
-	return "user://marcas/" + (alias.to_lower() + ("" if vehiculo == "buggy" else "|" + vehiculo)).sha256_text().left(16) + ".fantasma"
+	var pista := "" if Ajustes.circuito == "es_pla_1" else "|" + Ajustes.circuito
+	return "user://marcas/" + (alias.to_lower() + ("" if vehiculo == "buggy" else "|" + vehiculo) + pista).sha256_text().left(16) + ".fantasma"
 
 static func guardar(d: Dictionary, donde: String) -> void:
 	DirAccess.make_dir_recursive_absolute(donde.get_base_dir())
@@ -49,7 +50,7 @@ static func leer(donde: String) -> Dictionary:
 	if not FileAccess.file_exists(donde):
 		return {}
 	var d = FileAccess.open(donde, FileAccess.READ).get_var()
-	if d is Dictionary and d.get("circuito", "") == Ajustes.CIRCUITO:
+	if d is Dictionary and d.get("circuito", "") == Ajustes.circuito:
 		return d
 	return {}
 

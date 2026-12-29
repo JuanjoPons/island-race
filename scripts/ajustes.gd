@@ -3,7 +3,8 @@ class_name Ajustes
 ## Distancias en metros, tiempos en segundos y velocidades en m/s (x 3,6 = km/h).
 
 # Carrera
-const CIRCUITO := "es_pla_1"      # Cambiar si se modifica el trazado: invalida los fantasmas antiguos
+## Circuito elegido. El número final cambia si se modifica un trazado: invalida los fantasmas antiguos
+static var circuito := "es_pla_1"
 const VUELTAS := 3
 const CONTROLES_POR_VUELTA := 5
 
