@@ -18,6 +18,8 @@ var control := 0                   # Puntos de control superados
 var grabacion := {}
 var contenido := Contenido.new()
 var registro := Registro.new()
+var enlace := Enlace.new()
+var _respuestas := []
 var con_retos := true
 var fallos := []                   # Retos fallados en esta carrera
 var saber := 0
@@ -43,10 +45,13 @@ func _ready() -> void:
 		_args[p[0]] = p[1] if p.size() > 1 else "1"
 	contenido.cargar(Contenido.ARCHIVO)
 	ui.contenido = contenido
+	ui.enlace = enlace
 	ui.reto.contenido = contenido
 	_cargar_opciones()
 	add_child(ui)
 	add_child(sonido)
+	add_child(enlace)
+	enlace.carrera_enviada.connect(ui.envio)
 	# Dos fotogramas para que se vea el aviso de carga
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -145,7 +150,14 @@ func iniciar() -> void:
 		sin_marca = rival.is_empty()
 	if ui.rival == "ref" or sin_marca:
 		rival = Fantasma.leer(REFERENCIA % ui.vehiculo)
+	var sin_companero := false
+	if ui.rival == "companero":
+		rival = ui.companero
+		sin_companero = rival.is_empty()
+		if sin_companero:
+			rival = Fantasma.leer(REFERENCIA % ui.vehiculo)
 	fantasma.cargar(rival)
+	_respuestas.clear()
 	ui.reto.cancelar()
 	contenido.empezar()
 	fallos.clear()
@@ -165,6 +177,8 @@ func iniciar() -> void:
 	coche.bloqueado = true
 	estado = CUENTA
 	ui.hud()
+	if sin_companero:
+		ui.aviso(Textos.t("c_descarga"), 3.4, Interfaz.ARENA)
 	if sin_marca:
 		ui.aviso(Textos.t("sin_marca"), 3.4, Interfaz.ARENA)
 	_camara(10.0)
@@ -311,9 +325,25 @@ func _meta() -> void:
 
 func _mostrar_resultado() -> void:
 	registro.guardar()
+	var enviar := _preparar_envio()
 	_final.saber = saber if con_retos and not contenido.materias().is_empty() else -1
 	_final.fallos = fallos
 	ui.resultado(_final)
+	if enviar:
+		enlace.enviar(_carrera_actual())
+
+func _preparar_envio() -> bool:
+	if not enlace.activo() or piloto > 0.0:
+		return false
+	_final.id = "%s-%08x" % [str(int(Time.get_unix_time_from_system())), randi()]
+	return ui.codigo() != ""
+
+func _carrera_actual() -> Dictionary:
+	return {"clase": ui.codigo(), "alias": _alias(), "avatar": ui.avatar, "vehiculo": ui.vehiculo, "nivel": ui.nivel, "materia": ui.materia,
+		"circuito": Ajustes.CIRCUITO, "tiempo": snappedf(tiempo, 0.001), "vuelta": snappedf(mejor_vuelta, 0.001), "pista": _final.pista, "saber": _final.saber,
+		"id": _final.id, "parciales": Array(grabacion.parciales).map(func(x): return snappedf(x, 0.001)), "fantasma": Fantasma.empaquetar(grabacion.marcas),
+		"respuestas": _respuestas.map(func(f): return {"id": f.id, "materia": f.materia, "area": f.area, "nivel": f.nivel, "tipo": f.tipo, "uso": f.uso,
+			"pregunta": f.pregunta, "acierto": f.acierto, "segundos": f.segundos})}
 
 ## 100 puntos por igualar la marca de referencia; cada 1 % más lento resta uno, con un mínimo de 20.
 func _puntos_pista() -> int:
@@ -366,7 +396,7 @@ func _incidencias() -> void:
 		ui.reto.abrir(r, "incidencia")
 
 func _contestado(r: Dictionary, uso: String, acierto: bool, segundos: float) -> void:
-	registro.anotar(_alias(), r, uso, acierto, segundos)
+	_respuestas.append(registro.anotar(_alias(), r, uso, acierto, segundos))
 	if not acierto:
 		if not fallos.any(func(x): return x.id == r.id):
 			fallos.append(r)
@@ -414,11 +444,26 @@ func _cerrado(uso: String) -> void:
 				if (u == "averia" and coche.t_averia > 0.0) or (u == "fuera" and coche.t_rescate > 0.0):
 					_preguntar(u)
 
+## En la web, conexion.txt puede cambiarse sin volver a exportar el juego.
+func _buscar_conexion(base: String) -> void:
+	var h := HTTPRequest.new()
+	h.timeout = 10.0
+	add_child(h)
+	h.request_completed.connect(func(res: int, codigo: int, _c: PackedStringArray, datos: PackedByteArray):
+		h.queue_free()
+		if res == HTTPRequest.RESULT_SUCCESS and codigo == 200:
+			enlace.usar(datos.get_string_from_utf8())
+			if estado == MENU:
+				ui.buscar_marcas()
+				ui.revisar_clase())
+	h.request(base + "conexion.txt?t=" + str(int(Time.get_unix_time_from_system())))
+
 ## Si hay una hoja en línea o un contenidos.xlsx junto a la web, sustituye a la incluida en el juego.
 func _buscar_hoja() -> void:
 	var url := Ajustes.HOJA_EN_LINEA
 	if url == "" and OS.has_feature("web"):
 		var base = JavaScriptBridge.eval("new URL('.', window.location.href).href", true)
+		_buscar_conexion(str(base))
 		url = str(base) + "contenidos.xlsx?t=" + str(int(Time.get_unix_time_from_system()))
 	if url == "":
 		return
@@ -500,6 +545,7 @@ func _cargar_opciones() -> void:
 	if c.load("user://opciones.cfg") == OK:
 		Textos.idioma = c.get_value("juego", "idioma", 0)
 		ui.alias.text = c.get_value("juego", "alias", "")
+		ui.clase.text = c.get_value("juego", "clase", "")
 		ui.rival = c.get_value("juego", "rival", "mejor")
 		ui.materia = c.get_value("juego", "materia", "")
 		var a: String = c.get_value("juego", "avatar", "cavall")
@@ -514,6 +560,7 @@ func _guardar_opciones() -> void:
 	var c := ConfigFile.new()
 	c.set_value("juego", "idioma", Textos.idioma)
 	c.set_value("juego", "alias", ui.alias.text)
+	c.set_value("juego", "clase", ui.clase.text)
 	c.set_value("juego", "rival", ui.rival)
 	c.set_value("juego", "materia", ui.materia)
 	c.set_value("juego", "avatar", ui.avatar)

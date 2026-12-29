@@ -21,6 +21,9 @@ const TEXTO := preload("res://fuentes/barlow-condensed-latin-600-normal.woff2")
 var minimapa := Minimapa.new()
 var alias := LineEdit.new()
 var rival := "mejor"
+var clase := LineEdit.new()
+var enlace: Enlace
+var companero := {}             # Carrera descargada del compañero elegido
 
 var avatar := "cavall"
 var vehiculo := "buggy"
@@ -39,6 +42,15 @@ var _b_nivel := {}
 var _lista_materias := OptionButton.new()
 var _indice_materia := 0
 var _b_errores: Button
+var _lista_comp := OptionButton.new()
+var _marcas := []
+var _b_clasif: Button
+var _subtitulo: Label
+var _clase_revisada := ""
+var _consulta := 0
+var _estado_envio: Label
+var _id_envio := ""
+var _fila_clase: Array[Control] = []
 var _raiz := Control.new()
 var _menu := Control.new()
 var _hud := Control.new()
@@ -77,7 +89,7 @@ func _ready() -> void:
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_carga.add_child(l)
-	Textos.cambiado.connect(func(): traducir(); poner_materias(); _elegido())
+	Textos.cambiado.connect(func(): traducir(); poner_materias(); _elegido(); buscar_marcas(); revisar_clase())
 	traducir()
 
 func estilo(col: Color, radio := 6, mx := 18, my := 9) -> StyleBoxFlat:
@@ -142,6 +154,7 @@ func traducir() -> void:
 	for p in _fijos:
 		p[0].text = Textos.t(p[1])
 	alias.placeholder_text = Textos.t("alias_ayuda")
+	clase.placeholder_text = Textos.t("clase_ayuda")
 
 # --- Menú ------------------------------------------------------------------
 
@@ -157,17 +170,17 @@ func _columna() -> VBoxContainer:
 	_menu.add_child(v)
 	return v
 
-func _opciones(v: Control, claves: Array, prefijo: String, destino: Dictionary, accion: Callable, en_fila := true) -> void:
-	var zona: BoxContainer = HBoxContainer.new() if en_fila else VBoxContainer.new()
-	zona.add_theme_constant_override("separation", 6)
+func _opciones(v: Control, claves: Array, prefijo: String, destino: Dictionary, accion: Callable, columnas := 3) -> void:
+	var zona := GridContainer.new()
+	zona.columns = columnas
+	zona.add_theme_constant_override("h_separation", 6)
+	zona.add_theme_constant_override("v_separation", 6)
 	var g := ButtonGroup.new()
 	for k in claves:
 		var b := boton(prefijo + k, func(): accion.call(k); opciones.emit())
 		b.toggle_mode = true
 		b.button_group = g
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		if not en_fila:
-			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		destino[k] = b
 		zona.add_child(b)
 	v.add_child(zona)
@@ -182,10 +195,26 @@ func _hacer_menu() -> void:
 	_paso1 = _columna()
 	_paso1.add_child(texto("ISLAND RACE", 76, Color.WHITE, TITULAR))
 	_paso1.add_child(texto("lema", 22, NARANJA))
-	_paso1.add_child(texto("alias", 20, ARENA))
+	var rotulos := HBoxContainer.new()
+	var et_alias := texto("alias", 20, ARENA)
+	et_alias.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rotulos.add_child(et_alias)
+	var et_clase := texto("clase", 20, ARENA)
+	et_clase.custom_minimum_size.x = 120
+	rotulos.add_child(et_clase)
+	_paso1.add_child(rotulos)
 	alias.max_length = 14
 	alias.text_submitted.connect(func(_t): _ir_a(2))
-	_paso1.add_child(alias)
+	var campos := HBoxContainer.new()
+	campos.add_theme_constant_override("separation", 8)
+	alias.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	campos.add_child(alias)
+	clase.max_length = 12
+	clase.custom_minimum_size.x = 120
+	clase.text_submitted.connect(func(_t): _ir_a(2))
+	campos.add_child(clase)
+	_fila_clase = [et_clase, clase]
+	_paso1.add_child(campos)
 	var fila := HBoxContainer.new()
 	fila.add_child(texto("piloto", 20, ARENA))
 	_nombre_avatar = texto("", 20)
@@ -234,7 +263,8 @@ func _hacer_menu() -> void:
 	# Paso 2: materia, nivel y rival
 	_paso2 = _columna()
 	_paso2.add_child(texto("ISLAND RACE", 64, Color.WHITE, TITULAR))
-	_paso2.add_child(texto("circuito", 22, NARANJA))
+	_subtitulo = texto("", 22, NARANJA)
+	_paso2.add_child(_subtitulo)
 	_paso2.add_child(_hueco(4))
 	_paso2.add_child(texto("materia", 20, ARENA))
 	_lista_materias.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -242,13 +272,26 @@ func _hacer_menu() -> void:
 	_lista_materias.get_popup().add_theme_font_size_override("font_size", 22)
 	_paso2.add_child(_lista_materias)
 	_paso2.add_child(texto("nivel", 20, ARENA))
-	_opciones(_paso2, Contenido.NIVELES, "n_", _b_nivel, func(k): nivel = k)
+	_opciones(_paso2, Contenido.NIVELES, "n_", _b_nivel, func(k): nivel = k; buscar_marcas())
 	_paso2.add_child(texto("rival", 20, ARENA))
-	_opciones(_paso2, ["mejor", "ref", "nadie"], "r_", _b_rival, func(k): rival = k, false)
+	_opciones(_paso2, ["mejor", "ref", "nadie", "companero"], "r_", _b_rival, func(k): rival = k; buscar_marcas(), 2)
+	_lista_comp.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_lista_comp.fit_to_longest_item = false
+	_lista_comp.clip_text = true
+	_lista_comp.get_popup().add_theme_font_size_override("font_size", 22)
+	_lista_comp.item_selected.connect(_bajar_companero)
+	_paso2.add_child(_lista_comp)
 	_paso2.add_child(_hueco(2))
 	_paso2.add_child(boton("correr", func(): correr.emit(), true))
 	var volver := boton("volver", func(): _ir_a(1))
-	_paso2.add_child(volver)
+	var pie := HBoxContainer.new()
+	pie.add_theme_constant_override("separation", 6)
+	volver.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pie.add_child(volver)
+	_b_clasif = boton("clasificacion", _ver_clasificacion)
+	_b_clasif.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pie.add_child(_b_clasif)
+	_paso2.add_child(pie)
 	_paso2.add_child(texto("controles", 17, Color(1, 1, 1, 0.8)))
 	_b_errores = Button.new()
 	_b_errores.add_theme_font_size_override("font_size", 18)
@@ -278,6 +321,156 @@ func _ir_a(paso: int) -> void:
 		alias.grab_focus()
 	else:
 		_lista_materias.grab_focus()
+		buscar_marcas()
+		revisar_clase()
+
+func codigo() -> String:
+	return clase.text.strip_edges().to_upper()
+
+## Muestra lo relacionado con la clase solo si hay una hoja conectada.
+func con_enlace() -> void:
+	var si := enlace != null and enlace.activo()
+	for c in _fila_clase:
+		c.visible = si
+	_b_clasif.visible = si
+	_b_rival["companero"].visible = si
+	if not si and rival == "companero":
+		rival = "mejor"
+		_b_rival["mejor"].set_pressed_no_signal(true)
+		_b_rival["companero"].set_pressed_no_signal(false)
+
+## Rellena la lista de compañeros con marca en el vehículo y nivel elegidos.
+func buscar_marcas() -> void:
+	con_enlace()
+	_lista_comp.visible = rival == "companero"
+	companero = {}
+	_marcas = []
+	_consulta += 1
+	if rival != "companero" or not _paso2.visible:
+		return
+	if codigo() == "":
+		_aviso_lista("c_sin_clase")
+		return
+	_aviso_lista("c_buscando")
+	var turno := _consulta
+	enlace.clasificacion(codigo(), vehiculo, nivel, func(r: Dictionary):
+		if turno != _consulta:
+			return
+		if not r.get("ok", false):
+			_aviso_lista("c_mala" if r.get("error", "") == "clase" else "c_red")
+			return
+		var yo := alias.text.strip_edges().to_lower()
+		_marcas = r.tiempos.filter(func(x): return str(x.fantasma) != "" and str(x.alias).to_lower() != yo)
+		if _marcas.is_empty():
+			_aviso_lista("c_nadie")
+			return
+		_lista_comp.clear()
+		for x in _marcas:
+			_lista_comp.add_item("%s   %s" % [str(x.alias), Textos.tiempo(float(x.tiempo))])
+		_lista_comp.disabled = false
+		_lista_comp.select(0)
+		_bajar_companero(0))
+
+## Avisa antes de correr si el resultado no se va a poder enviar.
+func revisar_clase() -> void:
+	var aviso := ""
+	if enlace != null and enlace.activo():
+		if codigo() == "":
+			aviso = "c_falta"
+		elif _clase_revisada == "mal:" + codigo():
+			aviso = "c_mala"
+		elif _clase_revisada != codigo():
+			var c := codigo()
+			enlace.clasificacion(c, vehiculo, nivel, func(r: Dictionary):
+				if r.get("ok", false):
+					_clase_revisada = c
+				elif r.get("error", "") == "clase":
+					_clase_revisada = "mal:" + c
+					if c == codigo():
+						revisar_clase())
+	_subtitulo.text = Textos.t(aviso if aviso != "" else "circuito")
+	_subtitulo.add_theme_color_override("font_color", NARANJA if aviso == "" else Color("ff9a7a"))
+
+func _aviso_lista(clave: String) -> void:
+	_lista_comp.clear()
+	_lista_comp.add_item(Textos.t(clave))
+	_lista_comp.select(0)
+	_lista_comp.disabled = true
+
+func _bajar_companero(i: int) -> void:
+	companero = {}
+	_consulta += 1
+	var turno := _consulta
+	enlace.fantasma(codigo(), str(_marcas[i].fantasma), func(d: Dictionary):
+		if turno == _consulta:
+			companero = d)
+
+func _ver_clasificacion() -> void:
+	_menu.visible = false
+	_abrir_panel("clasificacion", 900)
+	_caja.add_child(texto("%s · %s" % [Textos.t("v_" + vehiculo), Textos.t("n_" + nivel)], 22, NARANJA))
+	var zona := HBoxContainer.new()
+	zona.custom_minimum_size.y = 330
+	zona.add_theme_constant_override("separation", 36)
+	_caja.add_child(zona)
+	var b := boton("volver", func(): _panel.visible = false; _menu.visible = true, true)
+	_caja.add_child(b)
+	traducir()
+	b.grab_focus()
+	if codigo() == "":
+		zona.add_child(texto("c_sin_clase", 24))
+		traducir()
+		return
+	var espera := texto("c_buscando", 24)
+	zona.add_child(espera)
+	traducir()
+	enlace.clasificacion(codigo(), vehiculo, nivel, func(r: Dictionary):
+		if not is_instance_valid(zona):
+			return
+		espera.queue_free()
+		if not r.get("ok", false):
+			zona.add_child(texto("c_mala" if r.get("error", "") == "clase" else "c_red", 24))
+		else:
+			_tabla(zona, "t_tiempos", r.tiempos.map(func(x): return [str(x.alias), Textos.tiempo(float(x.tiempo))]))
+			_tabla(zona, "t_mejora", r.mejora.map(func(x): return [str(x.alias), Textos.diferencia(-float(x.mejora))]))
+			if not r.equipos.is_empty():
+				_tabla(zona, "t_equipos", r.equipos.map(func(x): return [str(x.equipo), str(int(x.puntos))]))
+		traducir())
+
+## Diez primeros y, si el jugador queda más abajo, también su fila.
+func _tabla(zona: Control, titulo: String, filas: Array) -> void:
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 2)
+	zona.add_child(v)
+	v.add_child(texto(titulo, 20, ARENA))
+	if filas.is_empty():
+		v.add_child(texto("t_vacio", 22, Color(1, 1, 1, 0.75)))
+	var yo := alias.text.strip_edges().to_lower()
+	for i in filas.size():
+		var mia: bool = filas[i][0].to_lower() == yo
+		if i >= 10 and not mia:
+			continue
+		var col := NARANJA if mia else Color.WHITE
+		var h := HBoxContainer.new()
+		var a := _literal("%d  %s" % [i + 1, filas[i][0]], 22, col)
+		a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		a.clip_text = true
+		h.add_child(a)
+		h.add_child(_literal(filas[i][1], 22, col))
+		v.add_child(h)
+
+## Texto que no se traduce aunque coincida con una clave, como un alias.
+func _literal(s: String, tam: int, col: Color) -> Label:
+	var l := texto("", tam, col)
+	l.text = s
+	return l
+
+func envio(id: String, estado: String, puesto := 0, de := 0) -> void:
+	if id != _id_envio or not is_instance_valid(_estado_envio):
+		return
+	_estado_envio.text = Textos.t("s_puesto") % [puesto, de] if estado == "enviado" else Textos.t("s_" + estado)
+	_estado_envio.add_theme_color_override("font_color", Color("9be36b") if estado == "enviado" else ARENA)
 
 func _elegido() -> void:
 	_nombre_avatar.text = Avatar.NOMBRES[avatar][Textos.idioma]
@@ -371,6 +564,7 @@ func menu(paso := 1) -> void:
 		for k in par[0]:
 			par[0][k].set_pressed_no_signal(k == par[1])
 	poner_materias()
+	con_enlace()
 	_elegido()
 	_ir_a(paso)
 
@@ -564,9 +758,14 @@ func resultado(d: Dictionary) -> void:
 	_fila("tu_mejor", Textos.tiempo(d.marca))
 	if d.rival != "":
 		_fila(Textos.t("contra") + " " + d.rival, Textos.diferencia(d.dif), Color("9be36b") if d.dif < 0.0 else Color("ff9a7a"))
+	_id_envio = d.get("id", "")
+	if _id_envio != "":
+		_estado_envio = _literal("", 22, ARENA)
+		_caja.add_child(_estado_envio)
+		envio(_id_envio, "enviando" if codigo() != "" else "sin_clase")
 	if not d.fallos.is_empty():
 		_caja.add_child(texto("repasa", 22, NARANJA))
-		var lista := _lista_desplazable(mini(d.fallos.size() * 88, 170))
+		var lista := _lista_desplazable(mini(d.fallos.size() * 88, 112))
 		for r in d.fallos:
 			for q in [[r.pregunta, 20, Color.WHITE], [solucion(r) + ("" if r.explicacion == "" else ". " + r.explicacion), 19, ARENA]]:
 				var l := texto(q[0], q[1], q[2])

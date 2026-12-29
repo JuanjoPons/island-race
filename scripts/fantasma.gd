@@ -77,3 +77,35 @@ func mostrar(t: float) -> void:
 	_ruta += minf(antes.distance_to(position), 3.0) / _modelo.radio
 	for r in _modelo.ruedas:
 		r.get_child(0).rotation.x = -_ruta
+
+# --- Formato compacto para enviarlo a la hoja ------------------------------
+
+const _ESCALA := [50.0, 100.0, 50.0, 10000.0, 10000.0, 10000.0]
+
+## Reduce la carrera a un texto corto: enteros de 16 bits, diferencias y compresión.
+static func empaquetar(marcas: PackedFloat32Array) -> String:
+	var b := PackedByteArray()
+	b.resize(marcas.size() * 2)
+	var antes := [0, 0, 0, 0, 0, 0]
+	for i in marcas.size():
+		var k := i % 6
+		var x := marcas[i] if k < 3 else wrapf(marcas[i], -PI, PI)
+		var q := clampi(roundi(x * _ESCALA[k]), -32768, 32767)
+		b.encode_s16(i * 2, wrapi(q - antes[k], -32768, 32768))
+		antes[k] = q
+	return Marshalls.raw_to_base64(b.compress(FileAccess.COMPRESSION_DEFLATE))
+
+static func desempaquetar(texto: String) -> PackedFloat32Array:
+	var m := PackedFloat32Array()
+	if texto == "":
+		return m
+	var b := Marshalls.base64_to_raw(texto).decompress_dynamic(200000, FileAccess.COMPRESSION_DEFLATE)
+	if b.is_empty() or b.size() % 12 != 0:
+		return m
+	m.resize(b.size() / 2)
+	var v := [0, 0, 0, 0, 0, 0]
+	for i in m.size():
+		var k := i % 6
+		v[k] = wrapi(v[k] + b.decode_s16(i * 2), -32768, 32768)
+		m[i] = v[k] / _ESCALA[k]
+	return m
