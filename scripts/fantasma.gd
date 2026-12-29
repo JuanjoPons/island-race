@@ -20,7 +20,7 @@ func cargar(d: Dictionary) -> void:
 	if d.is_empty():
 		return
 	var v: String = d.get("vehiculo", "buggy")
-	var a: String = d.get("avatar", "cavall")
+	var a := Avatar.actual(d.get("avatar", "nora"))
 	if _aspecto == v + a:
 		return
 	_aspecto = v + a

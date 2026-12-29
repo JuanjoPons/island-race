@@ -104,7 +104,7 @@ const T := {
 	"s_0": ["Sonido: todo", "So: tot"],
 	"s_1": ["Sonido: sin música", "So: sense música"],
 	"s_2": ["Sonido: apagado", "So: apagat"],
-	"creditos": ["Música y efectos: elevenlabs.io", "Música i efectes: elevenlabs.io"],
+	"creditos": ["Música, efectos y retratos: elevenlabs.io", "Música, efectes i retrats: elevenlabs.io"],
 	"pausa": ["PAUSA", "PAUSA"],
 	"seguir": ["Seguir", "Continuar"],
 	"repetir": ["Repetir carrera", "Repetir la cursa"],

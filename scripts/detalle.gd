@@ -162,25 +162,47 @@ static func coche(tipo: String) -> Dictionary:
 		_coches[tipo] = d
 	return _coches[tipo]
 
+# --- Pilotos ---------------------------------------------------------------
+
 static var _pilotos := {}
-static func piloto(id: String) -> Dictionary:
-	if not _pilotos.has(id):
-		var d := {}
-		var e: Node = (load("res://detalle/pilotos/piloto_%s.glb" % id) as PackedScene).instantiate()
-		var mat := StandardMaterial3D.new()
-		mat.vertex_color_use_as_albedo = true
-		mat.vertex_color_is_srgb = true
-		mat.roughness = 0.62
-		mat.rim_enabled = true
-		mat.rim = 0.25
-		mat.rim_tint = 0.6
+static func _de_piloto(id: String, n: String, previo: Material) -> Material:
+	var k := "piloto_" + id + n
+	if _mat.has(k):
+		return _mat[k]
+	var m := StandardMaterial3D.new()
+	var foto := {"piel": "cara_color", "ojos": "ojo_color", "pelo": "pelo_color", "casco": "casco_color", "traje": "traje_color", "emblema": "emblema", "emblema2": "emblema2"}
+	m.roughness = {"piel": 0.6, "ojos": 0.12, "pelo": 0.6, "casco": 0.28, "traje": 0.62, "protecciones": 0.56}.get(n, 0.45)
+	if foto.has(n):
+		m.albedo_texture = load("res://detalle/pilotos/%s_%s.png" % [id, foto[n]])
+	elif n == "pestanas":
+		m.albedo_texture = load("res://detalle/pilotos/pestanas.png")
+	elif n in ["marca", "lente"]:
+		m = previo.duplicate()
+	else:
+		m.vertex_color_use_as_albedo = true
+		m.albedo_color = Color(1.7, 1.7, 1.7) if n == "protecciones" else Color.WHITE
+	if n in ["emblema", "emblema2", "pestanas"]:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		m.alpha_scissor_threshold = 0.35
+	if n in ["traje", "pelo"]:
+		m.normal_enabled = true
+		m.normal_texture = load("res://detalle/pilotos/pelo_normal.png" if n == "pelo" else "res://detalle/pilotos/%s_traje_normal.png" % id)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mat[k] = m
+	return m
+
+## Copia del piloto, con esqueleto, animaciones y expresiones. Solo se carga el que hace falta.
+static func piloto(id: String) -> Node3D:
+	var primera := not _pilotos.has(id)
+	if primera:
+		_pilotos[id] = load("res://detalle/pilotos/%s.glb" % id)
+	var e: Node3D = _pilotos[id].instantiate()
+	if primera:
 		for h in e.find_children("*", "MeshInstance3D", true, false):
-			var m: Mesh = h.mesh
-			m.surface_set_material(0, mat)
-			d["cabeza" if str(h.name).begins_with("cabeza") else "cuerpo"] = m
-		e.free()
-		_pilotos[id] = d
-	return _pilotos[id]
+			for i in h.mesh.get_surface_count():
+				var previo: Material = h.mesh.surface_get_material(i)
+				h.mesh.surface_set_material(i, _de_piloto(id, previo.resource_name, previo))
+	return e
 
 # --- Decorado: casas, vacas, talayot, arco, señales ------------------------
 

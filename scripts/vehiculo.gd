@@ -14,7 +14,7 @@ signal turbo_encendido
 var circuito: Circuito
 var modelo: ModeloVehiculo
 var tipo := "buggy"
-var avatar := "cavall"
+var avatar := "nora"
 var ficha: Dictionary = Ajustes.VEHICULOS.buggy
 
 var vel := Vector2.ZERO            # Velocidad horizontal (x, z)

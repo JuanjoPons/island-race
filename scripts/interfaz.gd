@@ -28,7 +28,7 @@ var clase := LineEdit.new()
 var enlace: Enlace
 var companero := {}             # Carrera descargada del compañero elegido
 
-var avatar := "cavall"
+var avatar := "nora"
 var vehiculo := "buggy"
 var materia := ""
 var nivel := "bronce"
@@ -259,7 +259,8 @@ func _hacer_menu() -> void:
 		for e in ["normal", "hover", "pressed", "hover_pressed"]:
 			b.add_theme_stylebox_override(e, estilo({"normal": Color(1, 1, 1, 0.10), "hover": Color(1, 1, 1, 0.2)}.get(e, MAR), 6, 4, 3))
 		b.pressed.connect(func(): avatar = id; _elegido(); opciones.emit())
-		b.icon = _retrato(id)
+		b.icon = load("res://detalle/pilotos/retrato_%s.png" % id)
+		b.tooltip_text = " · ".join(Avatar.FICHAS[id].filter(func(x): return x != ""))
 		_b_avatar[id] = b
 		rej.add_child(b)
 	_paso1.add_child(rej)
@@ -523,7 +524,7 @@ func envio(id: String, estado: String, puesto := 0, de := 0) -> void:
 	_estado_envio.add_theme_color_override("font_color", Color("9be36b") if estado == "enviado" else ARENA)
 
 func _elegido() -> void:
-	_nombre_avatar.text = Avatar.NOMBRES[avatar][Textos.idioma]
+	_nombre_avatar.text = Avatar.FICHAS[avatar][0] + " · " + Avatar.FICHAS[avatar][1]
 	for i in 4:
 		_barras[i].value = Ajustes.VEHICULOS[vehiculo].barras[i]
 	aspecto.emit()
@@ -570,35 +571,6 @@ func _lista_desplazable(alto: int) -> VBoxContainer:
 	v.add_theme_constant_override("separation", 8)
 	sc.add_child(v)
 	return v
-
-## Dibuja una sola vez la cara de un avatar.
-func _retrato(id: String) -> Texture2D:
-	var sv := SubViewport.new()
-	sv.size = Vector2i(176, 160)
-	sv.transparent_bg = true
-	sv.own_world_3d = true
-	sv.msaa_3d = Viewport.MSAA_4X
-	sv.render_target_update_mode = SubViewport.UPDATE_ONCE
-	add_child(sv)
-	var a := Avatar.new(id)
-	a.rotation.y = PI + 0.5
-	sv.add_child(a)
-	var s := DirectionalLight3D.new()
-	s.rotation_degrees = Vector3(-35, 30, 0)
-	s.light_energy = 0.9
-	sv.add_child(s)
-	var en := Environment.new()
-	en.background_mode = Environment.BG_CLEAR_COLOR
-	en.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	en.ambient_light_color = Color("c9dae6")
-	en.ambient_light_energy = 0.6
-	var cam := Camera3D.new()
-	cam.environment = en
-	cam.fov = 30
-	cam.position = Vector3(0, 1.04, 2.05)
-	cam.rotation_degrees.x = -3.0
-	sv.add_child(cam)
-	return sv.get_texture()
 
 func _hueco(h: int) -> Control:
 	var c := Control.new()
@@ -745,15 +717,18 @@ func _process(dt: float) -> void:
 
 # --- Pausa y resultado -----------------------------------------------------
 
-func _abrir_panel(titulo: String, ancho := 460) -> void:
+func _abrir_panel(titulo: String, ancho := 460, a_un_lado := false) -> void:
 	for h in _panel.get_children():
 		h.queue_free()
 	var vela := ColorRect.new()
-	vela.color = Color(0.02, 0.07, 0.10, 0.5)
+	vela.color = Color(0.02, 0.07, 0.10, 0.12 if a_un_lado else 0.5)
 	vela.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_panel.add_child(vela)
 	var centro := CenterContainer.new()
 	centro.set_anchors_preset(Control.PRESET_FULL_RECT)
+	# En la meta el panel deja sitio al piloto
+	if a_un_lado:
+		centro.anchor_right = 0.64
 	_panel.add_child(centro)
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", estilo(Color(AZUL, 0.96), 10, 40, 24))
@@ -793,7 +768,7 @@ static func solucion(r: Dictionary) -> String:
 
 ## d: tiempo, vuelta, marca, record, dif, rival, pista, saber (-1 sin retos), fallos
 func resultado(d: Dictionary) -> void:
-	_abrir_panel("meta", 700)
+	_abrir_panel("meta", 700, true)
 	var fila := HBoxContainer.new()
 	fila.add_theme_constant_override("separation", 40)
 	_caja.add_child(fila)

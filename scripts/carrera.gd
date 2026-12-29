@@ -11,6 +11,8 @@ var fantasma := Fantasma.new()
 var ui := Interfaz.new()
 var sonido := Sonido.new()
 var camara := Camera3D.new()
+var de_pie: Avatar                 # El piloto fuera del coche: en el menú y en la meta
+var _podio := 0.0                  # Segundos desde que se ve el resultado
 var sol := DirectionalLight3D.new()
 
 var tiempo := 0.0
@@ -73,7 +75,7 @@ func _ready() -> void:
 	ui.minimapa.fantasma = fantasma
 	ui.reto.contestado.connect(_contestado)
 	ui.reto.cerrado.connect(_cerrado)
-	ui.aspecto.connect(func(): coche.vestir(ui.vehiculo, ui.avatar))
+	ui.aspecto.connect(_vestir)
 	ui.correr.connect(iniciar)
 	ui.repetir.connect(iniciar)
 	ui.reanudar.connect(_reanudar)
@@ -216,6 +218,39 @@ func _medir() -> void:
 		calidad = "auto_ligera"
 		_recargar.call_deferred()
 
+# --- Piloto fuera del coche -------------------------------------------------
+
+const JUNTO := Vector3(-1.8, 0, -1.9)
+
+func _vestir() -> void:
+	var otro := de_pie != null and de_pie.id != ui.avatar
+	coche.vestir(ui.vehiculo, ui.avatar)
+	if estado == MENU:
+		_bajar("saludar" if otro or de_pie == null else "", "sonrisa")
+
+## Saca al piloto y lo deja de pie junto al coche, mirando a la cámara.
+func _bajar(gesto: String, cara: String) -> void:
+	if de_pie == null or de_pie.id != ui.avatar:
+		if de_pie:
+			de_pie.queue_free()
+		de_pie = Avatar.new(ui.avatar)
+		add_child(de_pie)
+	var b := Basis(Vector3.UP, coche.rumbo)
+	var p := coche.position + b * JUNTO
+	p.y = circuito.altura(p.x, p.z)
+	de_pie.position = p
+	de_pie.rotation.y = coche.rumbo - 0.35
+	coche.modelo.piloto.visible = false
+	if gesto != "":
+		de_pie.animar(gesto, cara)
+
+func _subir() -> void:
+	_podio = 0.0
+	if de_pie:
+		de_pie.queue_free()
+		de_pie = null
+	coche.modelo.piloto.visible = true
+
 # --- Estados ---------------------------------------------------------------
 
 func menu(paso := 1) -> void:
@@ -224,6 +259,7 @@ func menu(paso := 1) -> void:
 	coche.a_la_salida()
 	coche.bloqueado = true
 	fantasma.visible = false
+	_subir()
 	ui.reto.cancelar()
 	ui.cuenta("")
 	ui.menu(paso)
@@ -234,6 +270,7 @@ func _alias() -> String:
 
 func iniciar() -> void:
 	_guardar_opciones()
+	_subir()
 	get_viewport().gui_release_focus()
 	grabacion = Fantasma.nuevo(_alias(), ui.vehiculo, ui.avatar)
 	var rival := {}
@@ -366,7 +403,13 @@ func _physics_process(dt: float) -> void:
 		FIN:
 			# El coche sigue solo hasta detenerse
 			var o := Piloto.decidir(coche, circuito, 0.5)
-			coche.paso(dt, 0.0, 0.25, o[2])
+			coche.paso(dt, 0.0, 0.25 if _podio <= 0.0 else 1.0, o[2])
+			if _podio > 0.0 and de_pie == null:
+				_podio += dt
+				if absf(coche.rapidez()) < 0.6 or _podio > 5.0:
+					coche.bloqueado = true
+					var bien: bool = _final.record or _final.rival == "" or _final.dif < 0.0
+					_bajar("celebrar" if bien else "pulgar_arriba", "alegria" if bien else "sonrisa")
 	if estado != CARGA and estado != MENU:
 		ui.pintar(clampi(floori(coche.avance / circuito.largo) + 1, 1, Ajustes.VUELTAS), tiempo, coche)
 	var leyendo: bool = ui.reto.activo or estado == PAUSA or estado == INCIDENCIA
@@ -430,6 +473,7 @@ func _mostrar_resultado() -> void:
 	_final.saber = saber if con_retos and not contenido.materias().is_empty() else -1
 	_final.fallos = fallos
 	ui.resultado(_final)
+	_podio = 0.01
 	if enviar:
 		enlace.enviar(_carrera_actual())
 
@@ -598,21 +642,26 @@ func _process(dt: float) -> void:
 	if estado == CARGA:
 		return
 	if estado == MENU:
-		var g := Time.get_ticks_msec() * 0.00009 + 0.6
-		var c := coche.position
-		camara.fov = 42.0
-		camara.h_offset = 0.0
-		var p := c + Vector3(sin(g) * 7.2, 2.0, cos(g) * 7.2)
-		p.y = maxf(p.y, circuito.altura(p.x, p.z) + 1.0)
-		camara.position = p
-		camara.look_at(c + Vector3(0, 0.7, 0))
-		# Deja el coche a la derecha del panel
-		camara.h_offset = -1.75
+		_camara_fija(6.6, 0.25)
+	elif estado == FIN and de_pie:
+		_camara_fija(5.6, 0.12)
 	elif estado != PAUSA and estado != INCIDENCIA:
 		camara.h_offset = 0.0
 		_camara(dt)
 	for b in circuito.bidones:
 		b.get_node("Rayo").rotation.y += dt * 2.6
+
+## De frente al coche y al piloto, con un vaivén lento. Los deja a la derecha del panel.
+func _camara_fija(lejos: float, vaiven: float) -> void:
+	var g := coche.rumbo + PI + 0.42 + sin(Time.get_ticks_msec() * 0.00035) * vaiven
+	var c := coche.position + Basis(Vector3.UP, coche.rumbo) * Vector3(-0.85, 0, -1.2)
+	var p := c + Vector3(sin(g) * lejos, 1.55, cos(g) * lejos)
+	p.y = maxf(p.y, circuito.altura(p.x, p.z) + 0.8)
+	camara.fov = 42.0
+	camara.position = p
+	camara.h_offset = 0.0
+	camara.look_at(c + Vector3(0, 0.95, 0))
+	camara.h_offset = -1.5 * lejos / 6.6
 
 func _camara(dt: float) -> void:
 	var v := coche.rapidez()
@@ -651,8 +700,7 @@ func _cargar_opciones() -> void:
 		ui.clase.text = c.get_value("juego", "clase", "")
 		ui.rival = c.get_value("juego", "rival", "mejor")
 		ui.materia = c.get_value("juego", "materia", "")
-		var a: String = c.get_value("juego", "avatar", "cavall")
-		ui.avatar = a if a in Avatar.IDS else "cavall"
+		ui.avatar = Avatar.actual(c.get_value("juego", "avatar", "nora"))
 		var v: String = c.get_value("juego", "vehiculo", "buggy")
 		ui.vehiculo = v if v in ModeloVehiculo.IDS else "buggy"
 		var ni: String = c.get_value("juego", "nivel", "bronce")

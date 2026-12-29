@@ -1,5 +1,7 @@
 Texturas de suelo y roca: ambientCG / cc0textures.com (CC0 1.0): Ground037, Rock023, Rocks07 y otras.
 Cielo: «Table Mountain 2», Poly Haven (CC0 1.0).
-Vehículo, pilotos, árboles, hojas, hierba y pared seca: creados para Island Race.
+Vehículo, árboles, hojas, hierba y pared seca: creados para Island Race.
 Música, golpes, público, derrape y ambiente: generados con ElevenLabs (elevenlabs.io), plan gratuito. Uso no comercial y con mención obligatoria.
 Motores, rodadura, viento y avisos: sintetizados para este juego.
+Pilotos: diseños del autor del juego, modelados para Island Race. Cuerpo base de MakeHuman (CC0). Animaciones de mesh2motion, basadas en Quaternius (CC0).
+Retratos de Laia, Júlia y Martina: personas inventadas, generadas con ElevenLabs (elevenlabs.io), plan gratuito.

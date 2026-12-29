@@ -21,7 +21,7 @@ var chasis := Node3D.new()
 var piloto: Avatar
 var _d: Dictionary
 
-func _init(tipo := "buggy", avatar := "cavall", fantasma: Material = null) -> void:
+func _init(tipo := "buggy", avatar := "nora", fantasma: Material = null) -> void:
 	_d = TIPOS[tipo]
 	radio = _d.radio
 	add_child(chasis)
@@ -43,9 +43,7 @@ func _init(tipo := "buggy", avatar := "cavall", fantasma: Material = null) -> vo
 	m_luz.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
 	for par in [[pintura, m_pint], [mate, m_mate], [luces, m_luz]]:
 		_nodo(chasis, par[0].malla(fantasma if fantasma else par[1]), fantasma != null)
-	piloto = Avatar.new(avatar, fantasma)
-	piloto.position = _d.asiento
-	piloto.scale = Vector3.ONE * 1.08
+	piloto = Avatar.new(avatar, fantasma, tipo)
 	chasis.add_child(piloto)
 	var rueda := _rueda(fantasma if fantasma else m_mate)
 	var rep := _nodo(chasis, rueda, fantasma != null)
@@ -62,16 +60,11 @@ func _init(tipo := "buggy", avatar := "cavall", fantasma: Material = null) -> vo
 			_nodo(eje, rueda, fantasma != null)
 			ruedas.append(eje)
 
-## Sitio y escala del piloto en los modelos detallados
-const PUESTOS := {"4x4": [Vector3(-0.34, 0.36, 0.26), 0.98], "buggy": [Vector3(0, 0.22, 0.28), 1.0], "pickup": [Vector3(-0.34, 0.44, 0.22), 0.98]}
-
 func _detallado(tipo: String, avatar: String, fantasma: Material) -> void:
 	var m := Detalle.coche(tipo)
 	var c := _nodo(chasis, m.cuerpo, fantasma != null)
 	c.material_override = fantasma
-	piloto = Avatar.new(avatar, fantasma)
-	piloto.position = PUESTOS[tipo][0]
-	piloto.scale = Vector3.ONE * PUESTOS[tipo][1]
+	piloto = Avatar.new(avatar, fantasma, tipo)
 	chasis.add_child(piloto)
 	for z in _d.ejes:
 		for x in [-_d.via, _d.via]:

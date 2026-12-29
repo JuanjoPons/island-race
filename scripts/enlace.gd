@@ -77,7 +77,7 @@ func fantasma(clase: String, id: String, fin: Callable) -> void:
 		var p := PackedFloat32Array()
 		for x in r.get("parciales", []):
 			p.append(float(x) if x != null else 0.0)
-		fin.call({"circuito": r.circuito, "alias": str(r.alias), "vehiculo": r.vehiculo, "avatar": str(r.get("avatar", "cavall")), "tiempo": float(r.tiempo), "parciales": p, "marcas": marcas}))
+		fin.call({"circuito": r.circuito, "alias": str(r.alias), "vehiculo": r.vehiculo, "avatar": str(r.get("avatar", "nora")), "tiempo": float(r.tiempo), "parciales": p, "marcas": marcas}))
 
 ## Siempre llama a «fin», con {} si no hay respuesta.
 func _pedir(destino: String, fin: Callable, cuerpo := "") -> void:
