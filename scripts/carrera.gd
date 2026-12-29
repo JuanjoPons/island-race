@@ -47,7 +47,10 @@ func _ready() -> void:
 	ui.contenido = contenido
 	ui.enlace = enlace
 	ui.reto.contenido = contenido
+	_muestra()
 	_cargar_opciones()
+	if OS.has_feature("muestra"):
+		ui.vehiculo = "4x4"
 	add_child(ui)
 	add_child(sonido)
 	add_child(enlace)
@@ -92,7 +95,52 @@ func _ready() -> void:
 		ui.rival = _args.get("rival", "ref")
 		iniciar()
 
+func _ambiente_detalle() -> void:
+	var cielo := ShaderMaterial.new()
+	cielo.shader = load("res://shaders/d_cielo.gdshader")
+	cielo.set_shader_parameter("foto", Detalle.tex("cielo"))
+	cielo.set_shader_parameter("giro", 0.2826)
+	cielo.set_shader_parameter("fuerza", 1.25)
+	var am := Environment.new()
+	am.background_mode = Environment.BG_SKY
+	am.sky = Sky.new()
+	am.sky.sky_material = cielo
+	am.sky.radiance_size = Sky.RADIANCE_SIZE_128
+	am.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	am.ambient_light_energy = 1.15
+	am.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	am.tonemap_mode = Environment.TONE_MAPPER_AGX
+	am.tonemap_exposure = 1.25
+	am.fog_enabled = true
+	am.fog_light_color = Color("a9b4bb")
+	am.fog_density = 0.0015
+	am.fog_sun_scatter = 0.25
+	am.fog_sky_affect = 0.0
+	am.adjustment_enabled = true
+	am.adjustment_contrast = 1.03
+	am.adjustment_saturation = 1.08
+	am.glow_enabled = true
+	am.glow_intensity = 0.35
+	am.glow_bloom = 0.02
+	am.glow_hdr_threshold = 1.1
+	var w := WorldEnvironment.new()
+	w.environment = am
+	add_child(w)
+	sol.rotation_degrees = Vector3(-24, -128, 0)
+	sol.light_color = Color("ffdfb4")
+	sol.light_energy = 2.3
+	sol.shadow_enabled = true
+	sol.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sol.directional_shadow_max_distance = 95.0
+	sol.directional_shadow_split_1 = 0.16
+	sol.shadow_blur = 1.0
+	sol.shadow_normal_bias = 1.6
+	add_child(sol)
+
 func _ambiente() -> void:
+	if Detalle.activo:
+		_ambiente_detalle()
+		return
 	var cielo := ProceduralSkyMaterial.new()
 	cielo.sky_top_color = Color("2f7fc0")
 	cielo.sky_horizon_color = Color("cfe3ea")
@@ -122,6 +170,58 @@ func _ambiente() -> void:
 	sol.directional_shadow_max_distance = 75.0
 	sol.shadow_blur = 0.8
 	add_child(sol)
+
+# --- Muestra de gráficos ---------------------------------------------------
+
+## Versión de prueba: compara los gráficos ligeros y detallados y mide la fluidez.
+static var _elegido := false
+var _fps: Label
+var _t_fps := 0.0
+var _n_fps := 0
+var _peor := 0.0
+
+func _muestra() -> void:
+	if not OS.has_feature("muestra") and not _args.has("muestra"):
+		return
+	if not _elegido:
+		_elegido = true
+		Detalle.activo = true
+	enlace.url_fija = ""
+	var capa := CanvasLayer.new()
+	capa.layer = 5
+	add_child(capa)
+	var b := Button.new()
+	b.text = "Ver gráficos ligeros" if Detalle.activo else "Ver gráficos detallados"
+	b.focus_mode = Control.FOCUS_NONE
+	b.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	b.offset_left = -10
+	b.offset_right = 230
+	b.offset_top = -44
+	b.offset_bottom = -10
+	b.pressed.connect(func():
+		Detalle.activo = not Detalle.activo
+		get_tree().reload_current_scene())
+	capa.add_child(b)
+	_fps = Label.new()
+	_fps.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_fps.offset_left = -90
+	_fps.offset_right = 310
+	_fps.offset_top = -74
+	_fps.offset_bottom = -46
+	_fps.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_fps.add_theme_constant_override("outline_size", 6)
+	_fps.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	capa.add_child(_fps)
+
+func _medir(dt: float) -> void:
+	_t_fps += dt
+	_n_fps += 1
+	_peor = maxf(_peor, dt)
+	if _t_fps >= 1.0:
+		_fps.text = "%d imágenes por segundo · la más lenta, %d ms" % [roundi(_n_fps / _t_fps), roundi(_peor * 1000.0)]
+		_t_fps = 0.0
+		_n_fps = 0
+		_peor = 0.0
 
 # --- Estados ---------------------------------------------------------------
 
@@ -492,6 +592,8 @@ func _sentido(dt: float) -> void:
 # --- Cámara ----------------------------------------------------------------
 
 func _process(dt: float) -> void:
+	if _fps:
+		_medir(dt)
 	if estado == CARGA:
 		return
 	if estado == MENU:

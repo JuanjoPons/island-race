@@ -11,6 +11,7 @@ const COLA := "user://pendientes.json"
 const MAX_COLA := 30
 
 var url := ""
+var url_fija = null                 # Con un texto, ignora conexion.txt (versión de muestra)
 var _cola := []
 var _enviando := false
 
@@ -24,6 +25,8 @@ func _ready() -> void:
 
 ## Se queda con la primera línea que parezca una dirección.
 func usar(texto: String) -> void:
+	if url_fija != null:
+		return
 	for l in texto.split("\n"):
 		l = l.strip_edges()
 		if l.begins_with("https://") or l.begins_with("http://localhost"):

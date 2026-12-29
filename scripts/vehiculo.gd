@@ -80,6 +80,17 @@ func preparar(c: Circuito) -> void:
 		p.mesh = q
 		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		p.emitting = false
+		if Detalle.activo:
+			# Nube irregular a partir de ruido, más suave y numerosa
+			m.albedo_texture = _nube()
+			p.amount = 44
+			p.lifetime = 1.5
+			p.scale_amount_min = 1.0
+			p.scale_amount_max = 2.6
+			p.angle_min = 0.0
+			p.angle_max = 360.0
+			g.set_color(0, Color(0.52, 0.38, 0.28, 0.34))
+			g.set_color(1, Color(0.66, 0.55, 0.45, 0.0))
 		add_child(p)
 		_polvo.append(p)
 
@@ -95,6 +106,19 @@ func vestir(nuevo_tipo: String, nuevo_avatar: String) -> void:
 	add_child(modelo)
 	if circuito:
 		_postura(1.0)
+
+static func _nube() -> ImageTexture:
+	var r := FastNoiseLite.new()
+	r.frequency = 0.035
+	r.fractal_octaves = 4
+	var im := Image.create_empty(96, 96, true, Image.FORMAT_RGBA8)
+	for y in 96:
+		for x in 96:
+			var d := Vector2(x - 47.5, y - 47.5).length() / 48.0
+			var a := clampf((1.0 - d) * 1.5 + r.get_noise_2d(x, y) * 1.1 - 0.25, 0.0, 1.0) * smoothstep(1.0, 0.6, d)
+			im.set_pixel(x, y, Color(1, 1, 1, a))
+	im.generate_mipmaps()
+	return ImageTexture.create_from_image(im)
 
 func a_la_salida() -> void:
 	indice = circuito.n - 4

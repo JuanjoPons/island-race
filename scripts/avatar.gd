@@ -22,6 +22,17 @@ const BLANCO := Color("f5f1e8")
 
 func _init(id := "cavall", fantasma: Material = null) -> void:
 	cabeza.position = Vector3(0, 0.98, 0.0)
+	if Detalle.activo:
+		var d := Detalle.piloto(id if id in IDS else "cavall")
+		for par in [[self, d.cuerpo], [cabeza, d.cabeza]]:
+			var mi := MeshInstance3D.new()
+			mi.mesh = par[1]
+			mi.material_override = fantasma
+			if fantasma:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			par[0].add_child(mi)
+		add_child(cabeza)
+		return
 	call("_" + (id if id in IDS else "cavall"))
 	var mat: Material = fantasma if fantasma else ConstructorMalla.material(0.85)
 	for par in [[self, _b], [cabeza, _c]]:

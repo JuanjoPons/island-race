@@ -25,6 +25,9 @@ func _init(tipo := "buggy", avatar := "cavall", fantasma: Material = null) -> vo
 	_d = TIPOS[tipo]
 	radio = _d.radio
 	add_child(chasis)
+	if Detalle.activo and tipo == "4x4":
+		_detallado(avatar, fantasma)
+		return
 	var pintura := ConstructorMalla.new()
 	var mate := ConstructorMalla.new()
 	var luces := ConstructorMalla.new()
@@ -57,6 +60,28 @@ func _init(tipo := "buggy", avatar := "cavall", fantasma: Material = null) -> vo
 			ejes.append(eje.position)
 			add_child(eje)
 			_nodo(eje, rueda, fantasma != null)
+			ruedas.append(eje)
+
+func _detallado(avatar: String, fantasma: Material) -> void:
+	var m := Detalle.coche()
+	var c := _nodo(chasis, m.cuerpo, fantasma != null)
+	c.material_override = fantasma
+	piloto = Avatar.new(avatar, fantasma)
+	piloto.position = Vector3(-0.34, 0.36, 0.26)
+	piloto.scale = Vector3.ONE * 0.98
+	chasis.add_child(piloto)
+	for z in _d.ejes:
+		for x in [-_d.via, _d.via]:
+			var eje := Node3D.new()
+			eje.position = Vector3(x, 0, z)
+			ejes.append(eje.position)
+			add_child(eje)
+			var giro := Node3D.new()
+			eje.add_child(giro)
+			var r := _nodo(giro, m.rueda, fantasma != null)
+			r.material_override = fantasma
+			if x < 0.0:
+				r.rotation.y = PI
 			ruedas.append(eje)
 
 func _asiento(mate: ConstructorMalla) -> void:
