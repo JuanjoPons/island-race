@@ -1,1 +1,2 @@
-# Pega debajo la direccion de la hoja de resultados (termina en /exec)
+# Direccion de la hoja de resultados (termina en /exec)
+https://script.google.com/macros/s/AKfycbxobKDjR2YocVRXzjw8_WA3XvzNvN3zrS87YzW-if0mjnNmA4j_FfHtMuHkGghU6xna/exec
