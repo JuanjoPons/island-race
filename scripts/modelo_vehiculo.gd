@@ -25,8 +25,8 @@ func _init(tipo := "buggy", avatar := "cavall", fantasma: Material = null) -> vo
 	_d = TIPOS[tipo]
 	radio = _d.radio
 	add_child(chasis)
-	if Detalle.activo and tipo == "4x4":
-		_detallado(avatar, fantasma)
+	if Detalle.activo:
+		_detallado(tipo, avatar, fantasma)
 		return
 	var pintura := ConstructorMalla.new()
 	var mate := ConstructorMalla.new()
@@ -62,13 +62,16 @@ func _init(tipo := "buggy", avatar := "cavall", fantasma: Material = null) -> vo
 			_nodo(eje, rueda, fantasma != null)
 			ruedas.append(eje)
 
-func _detallado(avatar: String, fantasma: Material) -> void:
-	var m := Detalle.coche()
+## Sitio y escala del piloto en los modelos detallados
+const PUESTOS := {"4x4": [Vector3(-0.34, 0.36, 0.26), 0.98], "buggy": [Vector3(0, 0.22, 0.28), 1.0], "pickup": [Vector3(-0.34, 0.44, 0.22), 0.98]}
+
+func _detallado(tipo: String, avatar: String, fantasma: Material) -> void:
+	var m := Detalle.coche(tipo)
 	var c := _nodo(chasis, m.cuerpo, fantasma != null)
 	c.material_override = fantasma
 	piloto = Avatar.new(avatar, fantasma)
-	piloto.position = Vector3(-0.34, 0.36, 0.26)
-	piloto.scale = Vector3.ONE * 0.98
+	piloto.position = PUESTOS[tipo][0]
+	piloto.scale = Vector3.ONE * PUESTOS[tipo][1]
 	chasis.add_child(piloto)
 	for z in _d.ejes:
 		for x in [-_d.via, _d.via]:

@@ -103,7 +103,9 @@ const PIEZAS := {
 	"rojo": [Color("c81410"), 0.2, 0.0, 0.8, 0.3], "naranja": [Color("ee6a16"), 0.4, 0.0, 0.0, 0.5], "tela": [Color("33363a"), 0.95, 0.0, 0.0, 0.5],
 	"blanco": [Color("ece9df"), 0.45, 0.0, 0.0, 0.45], "arena": [Color("b59b72"), 0.9, 0.0, 0.0, 0.5]}
 
-static func _de_coche(n: String, ao: String, ruido: Texture2D) -> Material:
+const PINTURAS := {"4x4": Color("5d7350"), "buggy": Color("c42417"), "pickup": Color("e39a16")}
+
+static func _de_coche(n: String, ao: String, ruido: Texture2D, tipo: String) -> Material:
 	var k := n + ao
 	if _mat.has(k):
 		return _mat[k]
@@ -121,7 +123,7 @@ static func _de_coche(n: String, ao: String, ruido: Texture2D) -> Material:
 		var d: Array = PIEZAS.get(n, PIEZAS.plastico)
 		var s := ShaderMaterial.new()
 		s.shader = load("res://shaders/d_coche.gdshader")
-		s.set_shader_parameter("color", d[0])
+		s.set_shader_parameter("color", PINTURAS[tipo] if n == "pintura" else d[0])
 		s.set_shader_parameter("rugoso", d[1])
 		s.set_shader_parameter("metal", d[2])
 		s.set_shader_parameter("emision", d[3])
@@ -144,19 +146,21 @@ static func ruido() -> Texture2D:
 		_ruido = ImageTexture.create_from_image(im)
 	return _ruido
 
-static var _coche := {}
-## Devuelve {"cuerpo": Mesh, "rueda": Mesh} con sus materiales.
-static func coche() -> Dictionary:
-	if _coche.is_empty():
-		var e: Node = (load("res://detalle/4x4.glb") as PackedScene).instantiate()
+static var _coches := {}
+## Devuelve {"cuerpo": Mesh, "rueda": Mesh} del vehículo pedido, con sus materiales.
+static func coche(tipo: String) -> Dictionary:
+	if not _coches.has(tipo):
+		var d := {}
+		var e: Node = (load("res://detalle/%s.glb" % tipo) as PackedScene).instantiate()
 		for h in e.find_children("*", "MeshInstance3D", true, false):
 			var n := "rueda" if str(h.name).begins_with("rueda") else "cuerpo"
 			var m: Mesh = h.mesh
 			for i in m.get_surface_count():
-				m.surface_set_material(i, _de_coche(m.surface_get_material(i).resource_name, n + "_ao", ruido()))
-			_coche[n] = m
+				m.surface_set_material(i, _de_coche(m.surface_get_material(i).resource_name, "%s_%s_ao" % [n, tipo], ruido(), tipo))
+			d[n] = m
 		e.free()
-	return _coche
+		_coches[tipo] = d
+	return _coches[tipo]
 
 static var _pilotos := {}
 static func piloto(id: String) -> Dictionary:
