@@ -1,14 +1,17 @@
 class_name Piloto
 ## Conductor automático. Sirve para probar el circuito y grabar la marca de referencia.
 
-static func decidir(v: Vehiculo, c: Circuito, ritmo: float) -> Array:
+static func decidir(v: Vehiculo, c: Circuito, ritmo: float, carril := INF) -> Array:
 	var vf := v.rapidez()
 	var hacia := posmod(v.indice + int(3.5 + vf * 0.26), c.n)
 	var l := 0.0
-	for o in c.obstaculos:
-		var d := posmod(int(o[0] * c.n) - v.indice, c.n)
-		if d < 20:
-			l = -signf(o[1]) * 2.0
+	if carril != INF:
+		l = carril
+	else:
+		for o in c.obstaculos:
+			var d := posmod(int(o[0] * c.n) - v.indice, c.n)
+			if d < 20:
+				l = -signf(o[1]) * 2.0
 	var p := c.punto(hacia, l)
 	var d2 := Vector2(p.x - v.position.x, p.z - v.position.z)
 	var ang := v.adelante().angle_to(d2.normalized())

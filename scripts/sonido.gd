@@ -32,8 +32,8 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		_capas.append(p)
 		add_child(p)
-	for n in ["rodar", "derrape", "ambiente", "musica_menu", "musica_carrera", "viento", "costa"]:
-		_bucle[n] = _nuevo(n, ".wav" if n == "viento" else ".ogg", true)
+	for n in ["rodar", "derrape", "ambiente", "musica_menu", "musica_carrera", "viento", "costa", "motor_pickup_1"]:
+		_bucle[n] = _nuevo(n, ".wav" if n in ["viento", "motor_pickup_1"] else ".ogg", true)
 	for n in ["golpe1", "golpe2", "salto", "taller", "turbo", "averia", "publico", "chapuzon", "gaviota"]:
 		_suelto[n] = _nuevo(n, ".ogg", false)
 	for n in ["semaforo", "salida", "control", "recoge", "acierto", "fallo", "pregunta", "meta", "boton"]:
@@ -84,6 +84,13 @@ func _nivel(p: AudioStreamPlayer, objetivo: float, dt: float, ritmo := 8.0) -> v
 		p.volume_linear = 0.002
 		p.play()
 	p.volume_linear = lerpf(p.volume_linear, objetivo, 1.0 - exp(-ritmo * dt))
+
+## Motor del rival más próximo: [distancia, velocidad], o vacío
+func cercano(dt: float, r: Array, en_marcha: bool) -> void:
+	var p: AudioStreamPlayer = _bucle.motor_pickup_1
+	if not r.is_empty():
+		p.pitch_scale = lerpf(p.pitch_scale, 0.62 + fmod(r[1], 12.0) * 0.045 + r[1] * 0.008, 1.0 - exp(-7.0 * dt))
+	_nivel(p, 0.0 if r.is_empty() or not en_marcha else 0.30 * pow(clampf(1.0 - r[0] / 45.0, 0.0, 1.0), 1.6), dt, 6.0)
 
 ## Se llama en cada fotograma. en_marcha: hay coche sonando; tension: 0 (menú o pregunta) a 1 (carrera)
 func mezclar(dt: float, coche: Vehiculo, gas: float, en_marcha: bool, musica: String, tension: float) -> void:

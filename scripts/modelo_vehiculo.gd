@@ -21,12 +21,17 @@ var chasis := Node3D.new()
 var piloto: Avatar
 var _d: Dictionary
 
-func _init(tipo := "buggy", avatar := "nora", fantasma: Material = null) -> void:
+func _init(tipo := "buggy", avatar := "nora", fantasma: Material = null, color := Color.TRANSPARENT) -> void:
+	if tipo == "":
+		return
 	_d = TIPOS[tipo]
+	if color.a > 0.0:
+		_d = _d.duplicate()
+		_d.color = color
 	radio = _d.radio
 	add_child(chasis)
 	if Detalle.activo:
-		_detallado(tipo, avatar, fantasma)
+		_detallado(tipo, avatar, fantasma, color)
 		return
 	var pintura := ConstructorMalla.new()
 	var mate := ConstructorMalla.new()
@@ -60,10 +65,33 @@ func _init(tipo := "buggy", avatar := "nora", fantasma: Material = null) -> void
 			_nodo(eje, rueda, fantasma != null)
 			ruedas.append(eje)
 
-func _detallado(tipo: String, avatar: String, fantasma: Material) -> void:
+## Coche de una sola pieza, con un piloto esquemático, para verlo de lejos.
+static func silueta(tipo: String, color: Color, traje: Color) -> Mesh:
+	var m := ModeloVehiculo.new("", "")
+	m._d = TIPOS[tipo].duplicate()
+	m._d.color = color
+	m.radio = m._d.radio
+	var b := ConstructorMalla.new()
+	match tipo:
+		"buggy": m._buggy(b, b, b)
+		"4x4": m._todoterreno(b, b, b)
+		"pickup": m._pickup(b, b, b)
+	var a: Vector3 = m._d.asiento
+	b.bola(a + Vector3(0, 0.45, 0.1), Vector3(0.25, 0.34, 0.18), traje, 3, 0.0, 4, 6)
+	b.bola(a + Vector3(0, 0.95, 0.05), Vector3(0.17, 0.19, 0.19), traje.lightened(0.15), 4, 0.0, 5, 8)
+	for z in m._d.ejes:
+		for x in [-m._d.via, m._d.via]:
+			b.tubo(Vector3(x - 0.19, 0, z), Vector3(x + 0.19, 0, z), m.radio, m.radio, Color("2b2421"), 12)
+			b.tubo(Vector3(x - 0.2, 0, z), Vector3(x + 0.2, 0, z), 0.27, 0.27, Color("6a6f73"), 8)
+	m.free()
+	return b.malla(ConstructorMalla.material(0.6, 0.05))
+
+func _detallado(tipo: String, avatar: String, fantasma: Material, color: Color) -> void:
 	var m := Detalle.coche(tipo)
 	var c := _nodo(chasis, m.cuerpo, fantasma != null)
 	c.material_override = fantasma
+	if color.a > 0.0:
+		Detalle.pintar(c, tipo, color)
 	piloto = Avatar.new(avatar, fantasma, tipo)
 	chasis.add_child(piloto)
 	for z in _d.ejes:

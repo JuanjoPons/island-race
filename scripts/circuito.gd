@@ -39,6 +39,9 @@ var obstaculos := OBSTACULOS
 var aros := BIDONES
 var saltos := SALTOS
 var barreras := BARRERAS
+var atajos := []                    # Caminos alternativos: [inicio, fin, desplazamiento lateral]
+var con_rocas := false              # Paredes de roca contra las que se choca
+var con_rio := false
 var escala_mapa := 480.0
 var con_mar := false               # El coche puede caer al agua
 var ventoso := false
@@ -48,7 +51,7 @@ var luz := {"cielo": "cielo", "giro": 0.2826, "fuerza": 1.25, "ambiente": 1.15, 
 	"sol": Vector3(-24, -128, 0), "color": Color("ffdfb4"), "energia": 2.3, "sol_ligero": Vector3(-42, -128, 0), "color_ligero": Color("fff0d2")}
 
 ## Circuitos disponibles, en el orden del menú. El identificador también separa marcas, fantasmas y clasificaciones.
-const IDS := ["es_pla_1", "tramontana_1"]
+const IDS := ["es_pla_1", "tramontana_1", "barranc_1"]
 
 var pts := PackedVector3Array()
 var tan := PackedVector2Array()
@@ -61,10 +64,12 @@ var lat := PackedFloat32Array()
 ## Obstáculos con los que se choca: x, z, radio
 var choques: Array[Vector3] = []
 var bidones: Array[Node3D] = []
+var _por_celda := {}               # Obstáculos por celdas de 8 m, para los rivales
 
 var _ruido := FastNoiseLite.new()
 var _rng := RandomNumberGenerator.new()
 var _tex_ruido: ImageTexture
+var _mat_terreno: ShaderMaterial
 
 func generar() -> void:
 	_rng.seed = 1948
@@ -171,8 +176,28 @@ func _relieve() -> void:
 				var h_pista := lerpf(pts[i].y, pts[(i + int(signf(a)) * 2 + n) % n].y, absf(a) * 0.5)
 				lat[c] = signf(l) * sqrt(mejor[c]) if absf(l) < 0.01 else signf(l) * maxf(absf(l), sqrt(mejor[c]) * 0.98 if absf(a) >= 2.0 else 0.0)
 				h_pista += 0.35 * smoothstep(5.5, 8.0, absf(lat[c]))
-				h = lerpf(h_pista, h + 1.0, smoothstep(10.0, 34.0, absf(lat[c])))
+				h = _mezcla(x, z, h, h_pista, absf(lat[c]), i)
 			alt[c] = _costa(x, z, h)
+
+## Del camino al campo: a partir de 10 m manda el relieve natural.
+func _mezcla(_x: float, _z: float, h: float, h_pista: float, l: float, _i: int) -> float:
+	return lerpf(h_pista, h + 1.0, smoothstep(10.0, 34.0, l))
+
+## Metros desde el centro hasta una pared de roca; INF si no hay.
+func tope(_i: int, _lado: int) -> float:
+	return INF
+
+## Cuánta agua hay bajo las ruedas, de 0 a 1.
+func agua(_x: float, _z: float) -> float:
+	return 0.0
+
+## Centro del camino alternativo en ese punto; INF si no hay.
+func atajo(i: int) -> float:
+	for a in atajos:
+		var f := float(posmod(i, n)) / n
+		if f > a[0] and f < a[1]:
+			return a[2] * smoothstep(a[0], a[0] + 0.016, f) * smoothstep(a[1], a[1] - 0.016, f)
+	return INF
 
 ## Baja el terreno hasta el mar en la orilla.
 func _costa(x: float, z: float, h: float) -> float:
@@ -208,6 +233,14 @@ func altura(x: float, z: float) -> float:
 	if fx + fz <= 1.0:
 		return alt[c] + fx * (alt[c + 1] - alt[c]) + fz * (alt[c + NX] - alt[c])
 	return alt[c + NX + 1] + (1.0 - fx) * (alt[c + NX] - alt[c + NX + 1]) + (1.0 - fz) * (alt[c + 1] - alt[c + NX + 1])
+
+func choques_cerca(x: float, z: float) -> Array:
+	if _por_celda.is_empty():
+		for c in choques:
+			for a in [-1, 0, 1]:
+				for b in [-1, 0, 1]:
+					_por_celda.get_or_add(Vector2i(floori(c.x / 8.0) + a, floori(c.y / 8.0) + b), []).append(c)
+	return _por_celda.get(Vector2i(floori(x / 8.0), floori(z / 8.0)), [])
 
 ## Punto de la pista más cercano, buscando alrededor del último conocido.
 func cercano(x: float, z: float, desde: int, margen := 10) -> int:
@@ -283,6 +316,7 @@ func _malla_terreno() -> void:
 	mat.set_shader_parameter("distancia", ImageTexture.create_from_image(im))
 	mat.set_shader_parameter("ruido", _tex_ruido)
 	mat.set_shader_parameter("tam_mundo", TAM + Vector2(CELDA, CELDA))
+	_mat_terreno = mat
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	_pon(m, mat, false)
@@ -788,3 +822,88 @@ func _paneles(mat: Material) -> void:
 			mi.material_override = null
 			mi.position = punto(i, lado * 7.9)
 			mi.rotation.y = rumbo(i - 5)
+
+# --- Piezas que comparten varios circuitos ---------------------------------
+
+## Superficie de revolución lisa: perfil de [radio, altura]. «color» recibe (vuelta 0-1, altura).
+static func _torno(b: ConstructorMalla, eje: Vector3, perfil: Array, lados: int, color: Callable) -> void:
+	for k in perfil.size() - 1:
+		var p: Vector2 = perfil[k]
+		var q: Vector2 = perfil[k + 1]
+		var nr := Vector2(q.y - p.y, p.x - q.x).normalized()
+		for i in lados:
+			var g0 := TAU * i / lados
+			var g1 := TAU * (i + 1) / lados
+			var d0 := Vector3(cos(g0), 0, sin(g0))
+			var d1 := Vector3(cos(g1), 0, sin(g1))
+			var v := [d0 * p.x + Vector3(0, p.y, 0), d1 * p.x + Vector3(0, p.y, 0), d1 * q.x + Vector3(0, q.y, 0), d0 * q.x + Vector3(0, q.y, 0)]
+			var no := [d0 * nr.x + Vector3(0, nr.y, 0), d1 * nr.x + Vector3(0, nr.y, 0), d1 * nr.x + Vector3(0, nr.y, 0), d0 * nr.x + Vector3(0, nr.y, 0)]
+			var col: Color = color.call((i + 0.5) / lados, (p.y + q.y) * 0.5)
+			for j in [0, 1, 2, 0, 2, 3]:
+				b.v.append(eje + v[j])
+				b.n.append(no[j])
+				b.c.append(col)
+
+func _oscuro(m: Mesh, tono: Color) -> Mesh:
+	var c: Mesh = m.duplicate()
+	for i in c.get_surface_count():
+		var ma: StandardMaterial3D = c.surface_get_material(i).duplicate()
+		ma.albedo_color = tono
+		c.surface_set_material(i, ma)
+	return c
+
+func _colocar_en(m: Mesh, p: Vector2, giro: float, sube := 0.0, escala := 1.0) -> MeshInstance3D:
+	var mi := _pon(m, null)
+	mi.material_override = null
+	mi.position = Vector3(p.x, altura(p.x, p.y) + sube, p.y)
+	mi.rotation.y = giro
+	mi.scale = Vector3.ONE * escala
+	return mi
+
+func _casa_simple(mat: Material) -> Mesh:
+	var b := ConstructorMalla.new()
+	b.caja(Vector3(0, 2.6, 0), Vector3(13, 6.2, 8), Color("f4f0e6"))
+	b.caja(Vector3(9, 1.6, 0.8), Vector3(6, 4.2, 6), Color("f4f0e6"))
+	b.loft([[Vector3(-6.8, 5.7, -4.4), Vector3(6.8, 5.7, -4.4), Vector3(6.8, 5.85, -4.4), Vector3(-6.8, 5.85, -4.4)],
+		[Vector3(-6.8, 5.7, 0), Vector3(6.8, 5.7, 0), Vector3(6.8, 7.7, 0), Vector3(-6.8, 7.7, 0)],
+		[Vector3(-6.8, 5.7, 4.4), Vector3(6.8, 5.7, 4.4), Vector3(6.8, 5.85, 4.4), Vector3(-6.8, 5.85, 4.4)]], Color("b5603a"))
+	for lado in [-1.0, 1.0]:
+		for x in [-4.4, 0.0, 4.4]:
+			b.caja(Vector3(x, 4.1, lado * 4.0), Vector3(1.0, 1.4, 0.12), Color("2f6b4f"))
+		b.caja(Vector3(0, 0.9, lado * 4.0), Vector3(1.5, 2.6, 0.12), Color("5a3f2b"))
+	return b.malla(mat)
+
+func _llaut(mat: Material, casco: Color, franja: Color) -> Mesh:
+	var b := ConstructorMalla.new()
+	var antes := []
+	var sup := []
+	var secs := []
+	for k in 9:
+		var u := k / 8.0
+		var w := 1.05 * pow(sin(PI * clampf(0.06 + u * 0.88, 0.0, 1.0)), 0.6)
+		var z := lerpf(-3.0, 3.0, u)
+		var y := 0.95 + 0.42 * pow(absf(u - 0.5) * 2.0, 2.2)
+		secs.append([w, z, y])
+	for lado in [-1.0, 1.0]:
+		for k in 8:
+			var p: Array = secs[k]
+			var q: Array = secs[k + 1]
+			var alturas := [0.0, 0.45, 0.80, 1.0]
+			var ancho := [0.10, 0.80, 0.97, 1.0]
+			for j in 3:
+				var e := []
+				for r in [[p, j], [q, j], [q, j + 1], [p, j + 1]]:
+					e.append(Vector3(lado * r[0][0] * ancho[r[1]], r[0][2] * alturas[r[1]], r[0][1]))
+				var c: Color = [franja, casco, franja.lightened(0.1)][j]
+				b.tri(e[0], e[1], e[2], c, Vector3(0, 0.7, (p[1] + q[1]) * 0.5))
+				b.tri(e[0], e[2], e[3], c, Vector3(0, 0.7, (p[1] + q[1]) * 0.5))
+	for k in 8:
+		var p: Array = secs[k]
+		var q: Array = secs[k + 1]
+		for t in [[Vector3(-p[0] * 0.95, 0.72 * p[2], p[1]), Vector3(p[0] * 0.95, 0.72 * p[2], p[1]), Vector3(q[0] * 0.95, 0.72 * q[2], q[1])], [Vector3(-p[0] * 0.95, 0.72 * p[2], p[1]), Vector3(q[0] * 0.95, 0.72 * q[2], q[1]), Vector3(-q[0] * 0.95, 0.72 * q[2], q[1])]]:
+			b.tri(t[0], t[1], t[2], Color("a9814f"), Vector3(0, -5, 0))
+	for z in [-1.3, 0.2, 1.5]:
+		b.caja(Vector3(0, 0.92, z), Vector3(1.7, 0.07, 0.35), Color("8a6238"))
+	b.caja(Vector3(0, 1.05, 0.95), Vector3(0.8, 0.55, 0.9), casco)
+	b.tubo(Vector3(0, 0.7, -0.9), Vector3(0, 4.4, -0.9), 0.06, 0.04, Color("8a6238"))
+	return b.malla(mat)

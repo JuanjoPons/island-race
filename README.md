@@ -4,7 +4,8 @@ Juego de carreras todoterreno por Menorca con preguntas para clase. Hecho con Go
 
 Jugar: https://juanjopons.github.io/island-race/
 
-- Circuitos: Es Pla (`scripts/circuito.gd`) y Tramontana (`scripts/tramontana.gd`). Uno nuevo es otra clase que hereda de `Circuito`.
+- Circuitos: Es Pla (`scripts/circuito.gd`), Tramontana (`scripts/tramontana.gd`) y Barranc (`scripts/barranc.gd`). Uno nuevo es otra clase que hereda de `Circuito`.
+- Rivales: siete coches conducidos por el juego (`scripts/rival.gd`). Su ritmo medio es `RITMO_RIVALES` en `scripts/carrera.gd`: más bajo, más fáciles.
 - Después de exportar a `docs/`, `python3 herramientas/marca.py docs` evita que el navegador use la versión anterior.
 - Los contenidos se editan en `contenidos.xlsx`.
 - Las fuentes de los modelos (Blender) y del sonido están en la rama `graficos-detallados`.

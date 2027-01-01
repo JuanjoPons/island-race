@@ -9,12 +9,15 @@ signal averiado
 signal reparado
 signal fuera_de_pista
 signal al_agua
+signal salpica
 signal aterriza(fuerza: float)
 signal turbo_encendido
 
 var circuito: Circuito
 var _cae := false
 var _mojado := false
+var _en_agua := 0.0
+const ANCHO_ATAJO := 3.6
 var modelo: ModeloVehiculo
 var tipo := "buggy"
 var avatar := "nora"
@@ -109,10 +112,14 @@ func vestir(nuevo_tipo: String, nuevo_avatar: String) -> void:
 	ficha = Ajustes.VEHICULOS[tipo]
 	if modelo:
 		modelo.queue_free()
-	modelo = ModeloVehiculo.new(tipo, avatar)
+	modelo = ModeloVehiculo.new(tipo, avatar, null, _pintura())
 	add_child(modelo)
 	if circuito:
 		_postura(1.0)
+
+## Color propio de la carrocería; transparente: el de serie
+func _pintura() -> Color:
+	return Color.TRANSPARENT
 
 static func _nube() -> ImageTexture:
 	var r := FastNoiseLite.new()
@@ -127,9 +134,12 @@ static func _nube() -> ImageTexture:
 	im.generate_mipmaps()
 	return ImageTexture.create_from_image(im)
 
-func a_la_salida() -> void:
-	indice = circuito.n - 4
-	avance = -8.0
+## Solo en la pista, o en uno de los ocho puestos de la parrilla (0 es el primero).
+func a_la_salida(puesto := -1) -> void:
+	var atras := 4 + 2 * maxi(puesto, 0)
+	indice = circuito.n - atras
+	avance = -8.0 if puesto < 0 else -atras * circuito.largo / circuito.n
+	_cae = false
 	danyo = 0.0
 	bidones = 0
 	t_turbo = 0.0
@@ -138,17 +148,17 @@ func a_la_salida() -> void:
 	_espera_bidon.assign(circuito.bidones.map(func(_b): return 0.0))
 	for b in circuito.bidones:
 		b.visible = true
-	_colocar(0.0)
+	_colocar(0.0, 0.0 if puesto < 0 else (-2.5 if puesto % 2 == 0 else 2.5))
 
-func _colocar(rapidez: float) -> void:
-	var p := circuito.punto(indice, 0.0)
+func _colocar(rapidez: float, l := 0.0) -> void:
+	var p := circuito.punto(indice, l)
 	rumbo = circuito.rumbo(indice)
 	position = p
 	_y_suelo = p.y
 	vel = adelante() * rapidez
 	vy = 0.0
 	_giro = 0.0
-	lateral = 0.0
+	lateral = l
 	en_suelo = true
 	_postura(1.0)
 
@@ -215,7 +225,7 @@ func paso(dt: float, gas: float, freno: float, giro: float) -> void:
 			danyo = 0.0
 			reparado.emit()
 
-	var hierba := absf(lateral) > Ajustes.MEDIO_ANCHO + 0.8
+	var hierba := absf(lateral) > Ajustes.MEDIO_ANCHO + 0.8 and absf(lateral - circuito.atajo(indice)) > ANCHO_ATAJO
 	var vf := vel.dot(adelante())
 	var tope := (ficha.hierba if hierba else ficha.vel) as float
 	var ac: float = ficha.ac
@@ -256,6 +266,15 @@ func paso(dt: float, gas: float, freno: float, giro: float) -> void:
 		if not bloqueado:
 			var h1 := circuito.altura(position.x + f.x * 2.0, position.z + f.y * 2.0)
 			vf -= clampf((h1 - _y_suelo) * 0.5, -0.5, 0.5) * 6.0 * dt
+	if circuito.con_rio:
+		var moja := circuito.agua(position.x, position.z) if en_suelo else 0.0
+		vf -= vf * moja * 0.42 * dt
+		if moja > 0.4 and _en_agua < 0.4 and absf(vf) > 6.0:
+			salpica.emit()
+		if (moja > 0.4) != (_en_agua > 0.4):
+			for p in _polvo:
+				p.color = Color(1.9, 2.5, 3.1) if moja > 0.4 else Color.WHITE
+		_en_agua = moja
 	if circuito.ventoso and not bloqueado:
 		var w := circuito.viento(indice)
 		vf += w.dot(f) * 0.35 * dt
@@ -315,6 +334,14 @@ func _situar() -> void:
 
 func _muros(antes: float) -> void:
 	var lado := 1 if lateral > 0.0 else -1
+	if circuito.con_rocas:
+		var roca := circuito.tope(indice, lado) - 1.3
+		if absf(lateral) > roca:
+			var hacia := circuito.der[indice] * -lado
+			position.x += hacia.x * (absf(lateral) - roca)
+			position.z += hacia.y * (absf(lateral) - roca)
+			lateral = lado * roca
+			_rebote(hacia, 0.22)
 	if not circuito.hay_muro(indice, lado):
 		return
 	var a := absf(lateral)
@@ -330,20 +357,52 @@ func _muros(antes: float) -> void:
 
 func _choques() -> void:
 	for c in circuito.choques:
-		var dx := position.x - c.x
-		var dz := position.z - c.y
-		if absf(dx) > 4.0 or absf(dz) > 4.0:
-			continue
-		# El coche se aproxima con dos círculos, delante y detrás
-		for s: float in [0.9, -0.9]:
-			var f := adelante() * s
-			var d := Vector2(position.x + f.x - c.x, position.z + f.y - c.y)
-			var m := c.z + 0.95 - d.length()
-			if m > 0.0:
-				var nor := d.normalized() if d.length() > 0.01 else -adelante()
-				position.x += nor.x * m
-				position.z += nor.y * m
-				_rebote(nor, 0.35)
+		if absf(position.x - c.x) <= 4.0 and absf(position.z - c.y) <= 4.0:
+			_choca(c)
+
+func _choca(c: Vector3) -> void:
+	# El coche se aproxima con dos círculos, delante y detrás
+	for s: float in [0.9, -0.9]:
+		var f := adelante() * s
+		var d := Vector2(position.x + f.x - c.x, position.z + f.y - c.y)
+		var m := c.z + 0.95 - d.length()
+		if m > 0.0:
+			var nor := d.normalized() if d.length() > 0.01 else -adelante()
+			position.x += nor.x * m
+			position.z += nor.y * m
+			_rebote(nor, 0.35)
+
+const MASA := {"buggy": 0.85, "4x4": 1.0, "pickup": 1.2}
+## Roce entre dos coches: se separan y se reparten el empujón. Devuelve la fuerza; no causa averías.
+static func roce(a: Vehiculo, b: Vehiculo) -> float:
+	var dx := a.position.x - b.position.x
+	var dz := a.position.z - b.position.z
+	if absf(dx) > 4.2 or absf(dz) > 4.2 or absf(a.position.y - b.position.y) > 1.5 or a.t_rescate > 0.0 or b.t_rescate > 0.0:
+		return 0.0
+	var hondo := 0.0
+	var nor := Vector2.ZERO
+	var fa := a.adelante() * 0.95
+	var fb := b.adelante() * 0.95
+	for s: float in [1.0, -1.0]:
+		for q: float in [1.0, -1.0]:
+			var d := Vector2(dx, dz) + fa * s - fb * q
+			var m := 2.0 - d.length()
+			if m > hondo:
+				hondo = m
+				nor = d.normalized() if d.length() > 0.01 else a.derecha()
+	if hondo <= 0.0:
+		return 0.0
+	var pa: float = MASA[b.tipo] / (MASA[a.tipo] + MASA[b.tipo])
+	a.position.x += nor.x * hondo * pa
+	a.position.z += nor.y * hondo * pa
+	b.position.x -= nor.x * hondo * (1.0 - pa)
+	b.position.z -= nor.y * hondo * (1.0 - pa)
+	var contra := -(a.vel - b.vel).dot(nor)
+	if contra <= 0.0:
+		return 0.0
+	a.vel += nor * contra * 1.2 * pa
+	b.vel -= nor * contra * 1.2 * (1.0 - pa)
+	return contra
 
 func _rebote(normal: Vector2, rebote: float) -> void:
 	var contra := -vel.dot(normal)

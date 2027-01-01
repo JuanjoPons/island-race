@@ -162,33 +162,6 @@ func _lejanias() -> void:
 
 # --- Decorado --------------------------------------------------------------
 
-## Superficie de revolución lisa: perfil de [radio, altura]. «color» recibe (vuelta 0-1, altura).
-static func _torno(b: ConstructorMalla, eje: Vector3, perfil: Array, lados: int, color: Callable) -> void:
-	for k in perfil.size() - 1:
-		var p: Vector2 = perfil[k]
-		var q: Vector2 = perfil[k + 1]
-		var nr := Vector2(q.y - p.y, p.x - q.x).normalized()
-		for i in lados:
-			var g0 := TAU * i / lados
-			var g1 := TAU * (i + 1) / lados
-			var d0 := Vector3(cos(g0), 0, sin(g0))
-			var d1 := Vector3(cos(g1), 0, sin(g1))
-			var v := [d0 * p.x + Vector3(0, p.y, 0), d1 * p.x + Vector3(0, p.y, 0), d1 * q.x + Vector3(0, q.y, 0), d0 * q.x + Vector3(0, q.y, 0)]
-			var no := [d0 * nr.x + Vector3(0, nr.y, 0), d1 * nr.x + Vector3(0, nr.y, 0), d1 * nr.x + Vector3(0, nr.y, 0), d0 * nr.x + Vector3(0, nr.y, 0)]
-			var col: Color = color.call((i + 0.5) / lados, (p.y + q.y) * 0.5)
-			for j in [0, 1, 2, 0, 2, 3]:
-				b.v.append(eje + v[j])
-				b.n.append(no[j])
-				b.c.append(col)
-
-func _oscuro(m: Mesh, tono: Color) -> Mesh:
-	var c: Mesh = m.duplicate()
-	for i in c.get_surface_count():
-		var ma: StandardMaterial3D = c.surface_get_material(i).duplicate()
-		ma.albedo_color = tono
-		c.surface_set_material(i, ma)
-	return c
-
 func _decorado() -> void:
 	var mat: Material = Detalle.pieza(_tex_ruido) if Detalle.activo else ConstructorMalla.material(0.95)
 	_vegetacion(mat)
@@ -203,27 +176,6 @@ func _decorado() -> void:
 	var casa: Mesh = Detalle.decorado("casa") if Detalle.activo else _casa_simple(mat)
 	for d in [[Vector2(-96, 14), 0.2], [Vector2(-20, 112), 2.9], [Vector2(150, 95), 1.3]]:
 		_colocar_en(casa, d[0], d[1], 0.1)
-
-func _colocar_en(m: Mesh, p: Vector2, giro: float, sube := 0.0, escala := 1.0) -> MeshInstance3D:
-	var mi := _pon(m, null)
-	mi.material_override = null
-	mi.position = Vector3(p.x, altura(p.x, p.y) + sube, p.y)
-	mi.rotation.y = giro
-	mi.scale = Vector3.ONE * escala
-	return mi
-
-func _casa_simple(mat: Material) -> Mesh:
-	var b := ConstructorMalla.new()
-	b.caja(Vector3(0, 2.6, 0), Vector3(13, 6.2, 8), Color("f4f0e6"))
-	b.caja(Vector3(9, 1.6, 0.8), Vector3(6, 4.2, 6), Color("f4f0e6"))
-	b.loft([[Vector3(-6.8, 5.7, -4.4), Vector3(6.8, 5.7, -4.4), Vector3(6.8, 5.85, -4.4), Vector3(-6.8, 5.85, -4.4)],
-		[Vector3(-6.8, 5.7, 0), Vector3(6.8, 5.7, 0), Vector3(6.8, 7.7, 0), Vector3(-6.8, 7.7, 0)],
-		[Vector3(-6.8, 5.7, 4.4), Vector3(6.8, 5.7, 4.4), Vector3(6.8, 5.85, 4.4), Vector3(-6.8, 5.85, 4.4)]], Color("b5603a"))
-	for lado in [-1.0, 1.0]:
-		for x in [-4.4, 0.0, 4.4]:
-			b.caja(Vector3(x, 4.1, lado * 4.0), Vector3(1.0, 1.4, 0.12), Color("2f6b4f"))
-		b.caja(Vector3(0, 0.9, lado * 4.0), Vector3(1.5, 2.6, 0.12), Color("5a3f2b"))
-	return b.malla(mat)
 
 ## Matas bajas en todas partes; acebuches tumbados por el viento solo a resguardo, en el interior.
 func _vegetacion(mat: Material) -> void:
@@ -383,41 +335,6 @@ func _torre(mat: Material) -> void:
 		b.caja(Vector3(sin(g) * 6.6, 5.4, cos(g) * 6.6), Vector3(0.35, 1.3, 0.35), Color("2b2622"), Basis(Vector3.UP, g))
 	var m: Material = Detalle.pieza(_tex_ruido, "piedras_alb", 0.30, 0.9, 0.95) if Detalle.activo else mat
 	_colocar_en(b.malla(m), Vector2(-168, -62), 2.7)
-
-func _llaut(mat: Material, casco: Color, franja: Color) -> Mesh:
-	var b := ConstructorMalla.new()
-	var antes := []
-	var sup := []
-	var secs := []
-	for k in 9:
-		var u := k / 8.0
-		var w := 1.05 * pow(sin(PI * clampf(0.06 + u * 0.88, 0.0, 1.0)), 0.6)
-		var z := lerpf(-3.0, 3.0, u)
-		var y := 0.95 + 0.42 * pow(absf(u - 0.5) * 2.0, 2.2)
-		secs.append([w, z, y])
-	for lado in [-1.0, 1.0]:
-		for k in 8:
-			var p: Array = secs[k]
-			var q: Array = secs[k + 1]
-			var alturas := [0.0, 0.45, 0.80, 1.0]
-			var ancho := [0.10, 0.80, 0.97, 1.0]
-			for j in 3:
-				var e := []
-				for r in [[p, j], [q, j], [q, j + 1], [p, j + 1]]:
-					e.append(Vector3(lado * r[0][0] * ancho[r[1]], r[0][2] * alturas[r[1]], r[0][1]))
-				var c: Color = [franja, casco, franja.lightened(0.1)][j]
-				b.tri(e[0], e[1], e[2], c, Vector3(0, 0.7, (p[1] + q[1]) * 0.5))
-				b.tri(e[0], e[2], e[3], c, Vector3(0, 0.7, (p[1] + q[1]) * 0.5))
-	for k in 8:
-		var p: Array = secs[k]
-		var q: Array = secs[k + 1]
-		for t in [[Vector3(-p[0] * 0.95, 0.72 * p[2], p[1]), Vector3(p[0] * 0.95, 0.72 * p[2], p[1]), Vector3(q[0] * 0.95, 0.72 * q[2], q[1])], [Vector3(-p[0] * 0.95, 0.72 * p[2], p[1]), Vector3(q[0] * 0.95, 0.72 * q[2], q[1]), Vector3(-q[0] * 0.95, 0.72 * q[2], q[1])]]:
-			b.tri(t[0], t[1], t[2], Color("a9814f"), Vector3(0, -5, 0))
-	for z in [-1.3, 0.2, 1.5]:
-		b.caja(Vector3(0, 0.92, z), Vector3(1.7, 0.07, 0.35), Color("8a6238"))
-	b.caja(Vector3(0, 1.05, 0.95), Vector3(0.8, 0.55, 0.9), casco)
-	b.tubo(Vector3(0, 0.7, -0.9), Vector3(0, 4.4, -0.9), 0.06, 0.04, Color("8a6238"))
-	return b.malla(mat)
 
 ## Cala: caseta de pescadores, llaüts en la arena y fondeados, y redes.
 func _cala(mat: Material) -> void:

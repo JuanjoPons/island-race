@@ -3,6 +3,9 @@ shader_type spatial;
 uniform sampler2D ruido : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D fondo : filter_linear, repeat_disable;
 uniform vec2 tam_mundo;
+uniform vec3 hondura = vec3(0.004, 0.050, 0.120);
+uniform vec3 orilla = vec3(0.020, 0.30, 0.34);
+uniform float bravo = 1.0;
 varying vec3 mundo;
 void vertex() { mundo = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 float ola(vec2 p) {
@@ -19,7 +22,7 @@ void fragment() {
 	vec3 n = normalize(vec3((h - hx) * 2.6, 1.0 + lejos * 1.8, (h - hz) * 2.6));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	float somero = 1.0 - smoothstep(0.2, 7.5, hondo);
-	vec3 c = mix(vec3(0.004, 0.050, 0.120), vec3(0.020, 0.30, 0.34), somero * somero);
+	vec3 c = mix(hondura, orilla, somero * somero);
 	float fino = texture(ruido, p * 0.21 + vec2(TIME * 0.02, -TIME * 0.015)).r;
 	// Rompiente: bandas que llegan a la orilla
 	float banda = 0.5 + 0.5 * sin(hondo * 1.5 + TIME * 1.1 + texture(ruido, p * 0.02).r * 9.0);
@@ -27,7 +30,7 @@ void fragment() {
 	rompe = max(rompe, smoothstep(1.3, 0.3, hondo + (fino - 0.5) * 1.6));
 	// Borreguillos mar adentro
 	float cresta = smoothstep(1.13, 1.27, h + (fino - 0.5) * 0.25) * smoothstep(0.42, 0.62, texture(ruido, p * vec2(0.09, 0.16) + vec2(0.0, TIME * 0.02)).r);
-	float espuma = clamp(rompe * smoothstep(0.28, 0.62, fino + rompe * 0.35) + cresta * 0.75, 0.0, 1.0);
+	float espuma = clamp(rompe * smoothstep(0.28, 0.62, fino + rompe * 0.35) * mix(0.45, 1.0, bravo) + cresta * 0.75 * bravo, 0.0, 1.0);
 	ALBEDO = mix(c, vec3(0.86, 0.90, 0.92), espuma);
 	SPECULAR = 0.55;
 	ROUGHNESS = mix(0.16, 0.75, espuma) + lejos * 0.16;

@@ -44,6 +44,10 @@ var _reaccion := 0.0
 var _premio := false
 var piloto := 0.0                  # Mayor que 0: conduce el piloto automático (pruebas)
 var _args := {}
+var rivales: Array[Rival] = []
+var coches: Array = []              # El jugador y los rivales en pista
+var puesto := 0                    # Posición en la carrera; 0 en contrarreloj
+var _t_rival := 0.0
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -58,7 +62,10 @@ func _ready() -> void:
 		calidad = "ligera"
 	if _args.has("circuito"):
 		Ajustes.circuito = _args.circuito
-	circuito = Tramontana.new() if Ajustes.circuito == "tramontana_1" else Circuito.new()
+	match Ajustes.circuito:
+		"tramontana_1": circuito = Tramontana.new()
+		"barranc_1": circuito = Barranc.new()
+		_: circuito = Circuito.new()
 	Detalle.activo = calidad == "auto" or calidad == "alta"
 	ui.modo_graficos(Detalle.activo)
 	add_child(ui)
@@ -80,6 +87,7 @@ func _ready() -> void:
 	ui.minimapa.preparar(circuito)
 	ui.minimapa.coche = coche
 	ui.minimapa.fantasma = fantasma
+	ui.minimapa.carrera = self
 	ui.reto.contestado.connect(_contestado)
 	ui.reto.cerrado.connect(_cerrado)
 	ui.aspecto.connect(_vestir)
@@ -98,6 +106,7 @@ func _ready() -> void:
 	ui.cambiar_graficos.connect(_cambiar_graficos)
 	ui.cambiar_circuito.connect(_cambiar_circuito)
 	coche.al_agua.connect(func(): sonido.toca("chapuzon", -1.0); _salpicar())
+	coche.salpica.connect(func(): sonido.toca("chapuzon", -12.0, randf_range(1.15, 1.4)))
 	coche.reparado.connect(func(): sonido.toca("taller", -5.0); ui.aviso(Textos.t("reparado"), 1.5, Color("9be36b")))
 	coche.fuera_de_pista.connect(func(): _preguntar("fuera"))
 	menu(_paso_inicial)
@@ -111,6 +120,7 @@ func _ready() -> void:
 		ui.vehiculo = _args.get("vehiculo", "buggy")
 		coche.vestir(ui.vehiculo, ui.avatar)
 		ui.rival = _args.get("rival", "ref")
+		ui.modo = _args.get("modo", "crono")
 		iniciar()
 
 func _ambiente_detalle() -> void:
@@ -237,6 +247,7 @@ func _medir() -> void:
 
 # --- Piloto fuera del coche -------------------------------------------------
 
+const RITMO_RIVALES := 0.78
 const JUNTO := Vector3(-1.8, 0, -1.9)
 
 func _vestir() -> void:
@@ -273,6 +284,7 @@ func _subir() -> void:
 func menu(paso := 1) -> void:
 	get_tree().paused = false
 	estado = MENU
+	_retirar()
 	coche.a_la_salida()
 	coche.bloqueado = true
 	fantasma.visible = false
@@ -292,13 +304,15 @@ func iniciar() -> void:
 	grabacion = Fantasma.nuevo(_alias(), ui.vehiculo, ui.avatar)
 	var rival := {}
 	var sin_marca := false
-	if ui.rival == "mejor":
+	if ui.modo == "carrera":
+		pass
+	elif ui.rival == "mejor":
 		rival = Fantasma.leer(Fantasma.ruta(_alias(), ui.vehiculo))
 		sin_marca = rival.is_empty()
-	if ui.rival == "ref" or sin_marca:
+	if ui.modo == "crono" and (ui.rival == "ref" or sin_marca):
 		rival = Fantasma.leer(referencia(ui.vehiculo))
 	var sin_companero := false
-	if ui.rival == "companero":
+	if ui.modo == "crono" and ui.rival == "companero":
 		rival = ui.companero
 		sin_companero = rival.is_empty()
 		if sin_companero:
@@ -320,15 +334,98 @@ func iniciar() -> void:
 	_inicio_vuelta = 0.0
 	_cuenta = 3.6
 	_contrario = 0.0
-	coche.a_la_salida()
+	if ui.modo == "carrera":
+		_parrilla()
+	else:
+		_retirar()
+		coche.a_la_salida()
 	coche.bloqueado = true
 	estado = CUENTA
-	ui.hud()
+	ui.hud(puesto > 0)
 	if sin_companero:
 		ui.aviso(Textos.t("c_descarga"), 3.4, Interfaz.ARENA)
 	if sin_marca:
 		ui.aviso(Textos.t("sin_marca"), 3.4, Interfaz.ARENA)
 	_camara(10.0)
+
+# --- Rivales ---------------------------------------------------------------
+
+## Los otros siete pilotos. Se crean la primera vez y cambian si el jugador elige a otro.
+func _parrilla() -> void:
+	var quienes := Avatar.IDS.filter(func(a): return a != ui.avatar)
+	for r in rivales.duplicate():
+		if not r.avatar in quienes:
+			rivales.erase(r)
+			r.queue_free()
+	for a in quienes:
+		if rivales.any(func(r): return r.avatar == a):
+			continue
+		var r := Rival.new()
+		r.avatar = a
+		r.tipo = ModeloVehiculo.IDS[Avatar.IDS.find(a) % 3]
+		add_child(r)
+		r.preparar(circuito)
+		rivales.append(r)
+	rivales.sort_custom(func(a, b): return Avatar.IDS.find(a.avatar) < Avatar.IDS.find(b.avatar))
+	rivales.shuffle()
+	for i in rivales.size():
+		rivales[i].empezar(i, randi(), 0.12 - 0.045 * i)
+	coche.a_la_salida(rivales.size())
+	coches = [coche] + rivales
+	puesto = coches.size()
+
+func _retirar() -> void:
+	for r in rivales:
+		r.visible = false
+		r.bloqueado = true
+	coches = []
+	puesto = 0
+
+func _mover_rivales(dt: float) -> void:
+	if coches.is_empty():
+		return
+	var total := circuito.largo * Ajustes.VUELTAS
+	for r in rivales:
+		r.conducir(dt, coches, r.avance - coche.avance, RITMO_RIVALES)
+		if r.llegada <= 0.0 and r.avance >= total:
+			r.llegada = tiempo + _t_rival
+	for i in coches.size():
+		for k in range(i + 1, coches.size()):
+			var f := Vehiculo.roce(coches[i], coches[k])
+			if i == 0 and f > 2.5:
+				sonido.golpe(f)
+				_temblor = maxf(_temblor, minf(f * 0.02, 0.25))
+	if estado == CARRERA:
+		puesto = 1
+		for r in rivales:
+			if r.avance > coche.avance:
+				puesto += 1
+
+## Distancia y velocidad del rival más próximo, para oír su motor
+func _mas_cerca() -> Array:
+	var r0: Rival = null
+	var d0 := 60.0
+	if not coches.is_empty():
+		for r in rivales:
+			var d := r.position.distance_to(coche.position)
+			if d < d0:
+				d0 = d
+				r0 = r
+	return [] if r0 == null else [d0, absf(r0.rapidez())]
+
+## Nombre y tiempo de cada uno. A los que siguen en pista se les calcula el que falta.
+func _orden_final() -> Array:
+	if coches.is_empty():
+		return []
+	var total := circuito.largo * Ajustes.VUELTAS
+	var l := [{"nombre": _alias(), "tiempo": tiempo, "yo": true}]
+	for r in rivales:
+		var t := r.llegada
+		if t <= 0.0:
+			t = tiempo + maxf(total - r.avance, 1.0) / maxf(r.avance / maxf(tiempo, 1.0), 8.0)
+		l.append({"nombre": Avatar.FICHAS[r.avatar][0], "tiempo": t, "yo": false})
+	l.sort_custom(func(a, b): return a.tiempo < b.tiempo)
+	return l
 
 func _reanudar() -> void:
 	estado = _previo
@@ -380,10 +477,15 @@ func _physics_process(dt: float) -> void:
 				sonido.toca("semaforo")
 			ui.cuenta(str(ceili(_cuenta)) if _cuenta <= 3.0 else "")
 			coche.paso(dt, 0, 0, 0)
+			for r in rivales:
+				if r.visible:
+					r.paso(dt, 0, 0, 0)
 			fantasma.mostrar(0.0)
 			if _cuenta <= 0.0:
 				estado = CARRERA
 				coche.bloqueado = false
+				for r in rivales:
+					r.bloqueado = false
 				sonido.toca("salida")
 				ui.cuenta(Textos.t("ya"))
 		CARRERA:
@@ -402,6 +504,7 @@ func _physics_process(dt: float) -> void:
 				Fantasma.anotar(grabacion, coche)
 			fantasma.mostrar(tiempo)
 			tiempo += dt
+			_mover_rivales(dt)
 			_progreso()
 			_incidencias()
 			_sentido(dt)
@@ -422,14 +525,19 @@ func _physics_process(dt: float) -> void:
 			# El coche sigue solo hasta detenerse
 			var o := Piloto.decidir(coche, circuito, 0.5)
 			coche.paso(dt, 0.0, 0.25 if _podio <= 0.0 else 1.0, o[2])
+			_t_rival += dt
+			_mover_rivales(dt)
 			if _podio > 0.0 and de_pie == null:
 				_podio += dt
 				if absf(coche.rapidez()) < 0.6 or _podio > 5.0:
 					coche.bloqueado = true
-					var bien: bool = _final.record or _final.rival == "" or _final.dif < 0.0
+					var bien: bool = puesto <= 3 if puesto > 0 else (_final.record or _final.rival == "" or _final.dif < 0.0)
+					_retirar()
 					_bajar("celebrar" if bien else "pulgar_arriba", "alegria" if bien else "sonrisa")
 	if estado != CARGA and estado != MENU:
 		ui.pintar(clampi(floori(coche.avance / circuito.largo) + 1, 1, Ajustes.VUELTAS), tiempo, coche)
+		ui.posicion(puesto, coches.size())
+	sonido.cercano(get_physics_process_delta_time(), _mas_cerca(), estado == CARRERA or estado == CUENTA)
 	var leyendo: bool = ui.reto.activo or estado == PAUSA or estado == INCIDENCIA
 	sonido.mezclar(get_physics_process_delta_time(), coche, 1.0 if coche.t_turbo > 0.0 else gas, estado == CARRERA or estado == CUENTA or estado == FIN,
 		"musica_menu" if estado == MENU else ("" if estado == CARGA else "musica_carrera"), 0.0 if leyendo else 1.0)
@@ -458,6 +566,7 @@ func _nombre_rival() -> String:
 
 func _meta() -> void:
 	estado = FIN
+	_t_rival = 0.0
 	sonido.toca("meta", -4.0)
 	sonido.toca("publico", -3.0)
 	_cola.clear()
@@ -478,7 +587,7 @@ func _meta() -> void:
 	if _args.has("prueba"):
 		print("META %.2f s, mejor vuelta %.2f, parciales %s" % [tiempo, mejor_vuelta, grabacion.parciales])
 	_final = {"tiempo": tiempo, "vuelta": mejor_vuelta, "marca": tiempo if record else float(previa.tiempo),
-		"record": record and not previa.is_empty(), "dif": dif, "rival": _nombre_rival(), "pista": _puntos_pista()}
+		"record": record and not previa.is_empty(), "dif": dif, "rival": _nombre_rival(), "pista": _puntos_pista(), "puesto": puesto, "orden": _orden_final()}
 	var r := _sacar(["ordenar", "relacionar", "calculo"])
 	if r.is_empty():
 		_mostrar_resultado()
@@ -769,6 +878,7 @@ func _cargar_opciones() -> void:
 		ui.alias.text = c.get_value("juego", "alias", "")
 		ui.clase.text = c.get_value("juego", "clase", "")
 		ui.rival = c.get_value("juego", "rival", "mejor")
+		ui.modo = "crono" if c.get_value("juego", "modo", "carrera") == "crono" else "carrera"
 		ui.materia = c.get_value("juego", "materia", "")
 		ui.avatar = Avatar.actual(c.get_value("juego", "avatar", "nora"))
 		var v: String = c.get_value("juego", "vehiculo", "buggy")
@@ -787,6 +897,7 @@ func _guardar_opciones() -> void:
 	c.set_value("juego", "alias", ui.alias.text)
 	c.set_value("juego", "clase", ui.clase.text)
 	c.set_value("juego", "rival", ui.rival)
+	c.set_value("juego", "modo", ui.modo)
 	c.set_value("juego", "materia", ui.materia)
 	c.set_value("juego", "avatar", ui.avatar)
 	c.set_value("juego", "vehiculo", ui.vehiculo)

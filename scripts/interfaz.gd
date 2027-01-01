@@ -25,6 +25,7 @@ const TEXTO := preload("res://fuentes/barlow-condensed-latin-600-normal.woff2")
 var minimapa := Minimapa.new()
 var alias := LineEdit.new()
 var rival := "mejor"
+var modo := "carrera"             # Con rivales o contrarreloj
 var clase := LineEdit.new()
 var enlace: Enlace
 var companero := {}             # Carrera descargada del compañero elegido
@@ -63,6 +64,10 @@ var _panel := Control.new()      # Pausa y resultado
 var _carga := ColorRect.new()
 var _fijos := []                 # [control, clave] para traducir
 var _b_rival := {}
+var _b_modo := {}
+var _ayuda: Label
+var _rotulo_rival: Label
+var _placa_puesto: Panel
 var _l := {}
 var _salud := ProgressBar.new()
 var _bidones: Array[Panel] = []
@@ -290,7 +295,7 @@ func _hacer_menu() -> void:
 	_paso2.add_child(texto("ISLAND RACE", 64, Color.WHITE, TITULAR))
 	_subtitulo = texto("", 22, NARANJA)
 	_paso2.add_child(_subtitulo)
-	_opciones(_paso2, Circuito.IDS, "p_", _b_circuito, func(k): cambiar_circuito.emit(k), 2)
+	_opciones(_paso2, Circuito.IDS, "p_", _b_circuito, func(k): cambiar_circuito.emit(k), 3)
 	_paso2.add_child(texto("materia", 20, ARENA))
 	_lista_materias.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_lista_materias.item_selected.connect(func(i): materia = _lista_materias.get_item_text(i); opciones.emit())
@@ -298,7 +303,10 @@ func _hacer_menu() -> void:
 	_paso2.add_child(_lista_materias)
 	_paso2.add_child(texto("nivel", 20, ARENA))
 	_opciones(_paso2, Contenido.NIVELES, "n_", _b_nivel, func(k): nivel = k; buscar_marcas())
-	_paso2.add_child(texto("rival", 20, ARENA))
+	_paso2.add_child(texto("modo", 20, ARENA))
+	_opciones(_paso2, ["carrera", "crono"], "m_", _b_modo, func(k): modo = k; buscar_marcas(), 2)
+	_rotulo_rival = texto("rival", 20, ARENA)
+	_paso2.add_child(_rotulo_rival)
 	_opciones(_paso2, ["mejor", "ref", "nadie", "companero"], "r_", _b_rival, func(k): rival = k; buscar_marcas(), 2)
 	_lista_comp.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_lista_comp.fit_to_longest_item = false
@@ -317,7 +325,15 @@ func _hacer_menu() -> void:
 	_b_clasif.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pie.add_child(_b_clasif)
 	_paso2.add_child(pie)
-	_paso2.add_child(texto("controles", 17, Color(1, 1, 1, 0.8)))
+	_ayuda = texto("controles", 18)
+	_ayuda.add_theme_constant_override("outline_size", 7)
+	_ayuda.add_theme_color_override("font_outline_color", Color(AZUL, 0.9))
+	_ayuda.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	_ayuda.offset_left = 524
+	_ayuda.offset_right = 950
+	_ayuda.offset_top = -94
+	_ayuda.offset_bottom = -12
+	_menu.add_child(_ayuda)
 	_b_errores = Button.new()
 	_b_errores.add_theme_font_size_override("font_size", 18)
 	_b_errores.add_theme_color_override("font_color", Color("ffc04a"))
@@ -369,6 +385,7 @@ func _hacer_menu() -> void:
 func _ir_a(paso: int) -> void:
 	_paso1.visible = paso == 1
 	_paso2.visible = paso == 2
+	_ayuda.visible = paso == 2
 	opciones.emit()
 	if paso == 1:
 		alias.grab_focus()
@@ -395,11 +412,13 @@ func con_enlace() -> void:
 ## Rellena la lista de compañeros con marca en el vehículo y nivel elegidos.
 func buscar_marcas() -> void:
 	con_enlace()
-	_lista_comp.visible = rival == "companero"
+	_rotulo_rival.visible = modo == "crono"
+	_b_rival["mejor"].get_parent().visible = modo == "crono"
+	_lista_comp.visible = modo == "crono" and rival == "companero"
 	companero = {}
 	_marcas = []
 	_consulta += 1
-	if rival != "companero" or not _paso2.visible:
+	if modo != "crono" or rival != "companero" or not _paso2.visible:
 		return
 	if codigo() == "":
 		_aviso_lista("c_sin_clase")
@@ -584,7 +603,7 @@ func menu(paso := 1) -> void:
 	_hud.visible = false
 	_panel.visible = false
 	_menu.visible = true
-	for par in [[_b_rival, rival], [_b_avatar, avatar], [_b_vehiculo, vehiculo], [_b_nivel, nivel], [_b_circuito, Ajustes.circuito]]:
+	for par in [[_b_modo, modo], [_b_rival, rival], [_b_avatar, avatar], [_b_vehiculo, vehiculo], [_b_nivel, nivel], [_b_circuito, Ajustes.circuito]]:
 		for k in par[0]:
 			par[0][k].set_pressed_no_signal(k == par[1])
 	poner_materias()
@@ -626,6 +645,13 @@ func _hacer_hud() -> void:
 	_en(a, _l.vuelta, Rect2(18, 28, 90, 56))
 	_l.tiempo = texto("0:00,000", 46, Color.WHITE, TITULAR)
 	_en(a, _l.tiempo, Rect2(118, 28, 176, 56))
+
+	_placa_puesto = _placa(Control.PRESET_TOP_LEFT, Rect2(24, 124, 150, 92))
+	_en(_placa_puesto, texto("posicion", 18, ARENA), Rect2(18, 8, 120, 24))
+	_l.puesto = texto("", 54, Color.WHITE, TITULAR)
+	_en(_placa_puesto, _l.puesto, Rect2(18, 22, 74, 66))
+	_l.de = texto("", 26, ARENA)
+	_en(_placa_puesto, _l.de, Rect2(88, 46, 56, 34))
 
 	var b := _placa(Control.PRESET_BOTTOM_LEFT, Rect2(24, -118, 270, 94))
 	_en(b, texto("estado", 18, ARENA), Rect2(18, 10, 100, 24))
@@ -674,7 +700,8 @@ func _rayo(p: Panel) -> void:
 func libre() -> bool:
 	return _t_aviso <= 0.0
 
-func hud() -> void:
+func hud(con_rivales := false) -> void:
+	_placa_puesto.visible = con_rivales
 	_menu.visible = false
 	_panel.visible = false
 	_hud.visible = true
@@ -695,6 +722,13 @@ func pintar(vuelta: int, t: float, v: Vehiculo) -> void:
 			_bidones[i].add_theme_stylebox_override("panel", estilo(Circuito.VIOLETA if lleno else Color(0, 0, 0, 0.45), 5, 0, 0))
 	_turbo.value = v.t_turbo / Ajustes.TURBO_DURACION * 100.0
 	_turbo.visible = v.t_turbo > 0.0
+
+func posicion(p: int, de: int) -> void:
+	if p <= 0 or _l.puesto.text == "%dº" % p:
+		return
+	_l.puesto.text = "%dº" % p
+	_l.puesto.add_theme_color_override("font_color", Color("ffd75a") if p <= 3 else Color.WHITE)
+	_l.de.text = Textos.t("de") % de
 
 func aviso(texto: String, dura := 2.0, col := Color.WHITE) -> void:
 	_l.aviso.text = texto
@@ -774,7 +808,8 @@ func resultado(d: Dictionary) -> void:
 	var fila := HBoxContainer.new()
 	fila.add_theme_constant_override("separation", 40)
 	_caja.add_child(fila)
-	for q in [["tiempo", Textos.tiempo(d.tiempo), Color.WHITE], ["p_pista", "%d" % d.pista, NARANJA], ["p_saber", "%d" % d.saber if d.saber >= 0 else "–", Color("9be36b")]]:
+	var cifras := [["posicion", "%dº" % d.puesto, Color("ffd75a") if d.puesto <= 3 else Color.WHITE]] if d.puesto > 0 else []
+	for q in cifras + [["tiempo", Textos.tiempo(d.tiempo), Color.WHITE], ["p_pista", "%d" % d.pista, NARANJA], ["p_saber", "%d" % d.saber if d.saber >= 0 else "–", Color("9be36b")]]:
 		var v := VBoxContainer.new()
 		v.add_theme_constant_override("separation", -4)
 		v.add_child(texto(q[0], 20, ARENA))
@@ -786,6 +821,23 @@ func resultado(d: Dictionary) -> void:
 	_fila("tu_mejor", Textos.tiempo(d.marca))
 	if d.rival != "":
 		_fila(Textos.t("contra") + " " + d.rival, Textos.diferencia(d.dif), Color("9be36b") if d.dif < 0.0 else Color("ff9a7a"))
+	if not d.orden.is_empty():
+		var g := GridContainer.new()
+		g.columns = 2
+		g.add_theme_constant_override("h_separation", 36)
+		g.add_theme_constant_override("v_separation", 0)
+		for k in d.orden.size():
+			var i: int = k / 2 + (k % 2) * ceili(d.orden.size() / 2.0)
+			var o: Dictionary = d.orden[i]
+			var col := NARANJA if o.yo else Color.WHITE
+			var h := HBoxContainer.new()
+			h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var no := _literal("%d  %s" % [i + 1, o.nombre], 21, col)
+			no.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			h.add_child(no)
+			h.add_child(_literal(Textos.tiempo(o.tiempo), 21, col))
+			g.add_child(h)
+		_caja.add_child(g)
 	_id_envio = d.get("id", "")
 	if _id_envio != "":
 		_estado_envio = _literal("", 22, ARENA)

@@ -162,6 +162,15 @@ static func coche(tipo: String) -> Dictionary:
 		_coches[tipo] = d
 	return _coches[tipo]
 
+## Da a esa carrocería un color propio.
+static func pintar(c: MeshInstance3D, tipo: String, color: Color) -> void:
+	var serie: Material = _mat["pinturacuerpo_%s_ao" % tipo]
+	for i in c.mesh.get_surface_count():
+		if c.mesh.surface_get_material(i) == serie:
+			var m: ShaderMaterial = serie.duplicate()
+			m.set_shader_parameter("color", color)
+			c.set_surface_override_material(i, m)
+
 # --- Pilotos ---------------------------------------------------------------
 
 static var _pilotos := {}

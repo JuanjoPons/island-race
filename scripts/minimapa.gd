@@ -4,6 +4,7 @@ extends Control
 var circuito: Circuito
 var coche: Node3D
 var fantasma: Node3D
+var carrera: Node
 var _linea := PackedVector2Array()
 
 func preparar(c: Circuito) -> void:
@@ -28,6 +29,10 @@ func _draw() -> void:
 	draw_line(s + Vector2(0, -7), s + Vector2(0, 7), Color("ff7a1a"), 3.0)
 	if fantasma and fantasma.visible:
 		draw_circle(_a(fantasma.position), 5.5, Color("52d6ff"))
+	if carrera and not carrera.coches.is_empty():
+		for r in carrera.rivales:
+			draw_circle(_a(r.position), 4.6, Color.WHITE)
+			draw_circle(_a(r.position), 3.6, Rival.COLORES[r.avatar])
 	if coche:
 		draw_circle(_a(coche.position), 7.5, Color.WHITE)
 		draw_circle(_a(coche.position), 5.5, Color("d8281c"))
