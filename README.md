@@ -10,3 +10,5 @@ Jugar: https://juanjopons.github.io/island-race/
 - Los contenidos se editan en `contenidos.xlsx`.
 - Las fuentes de los modelos (Blender) y del sonido están en la rama `graficos-detallados`.
 - Licencias de texturas y sonidos: `detalle/LICENCIAS.txt`. La música y parte de los efectos se generaron con elevenlabs.io y solo admiten uso no comercial.
+- Móvil: la misma dirección detecta teléfonos y tabletas y descarga `movil.pck`, más ligero y con mandos táctiles (`scripts/mandos.gd`). Añade `?movil` o `?pc` a la dirección para forzar una versión.
+- Publicar: exporta «Web» en `docs/` y «Movil» en `movil/`, y ejecuta `python3 herramientas/marca.py docs movil`.

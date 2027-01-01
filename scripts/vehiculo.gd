@@ -112,7 +112,7 @@ func vestir(nuevo_tipo: String, nuevo_avatar: String) -> void:
 	ficha = Ajustes.VEHICULOS[tipo]
 	if modelo:
 		modelo.queue_free()
-	modelo = ModeloVehiculo.new(tipo, avatar, null, _pintura())
+	modelo = ModeloVehiculo.new(tipo, "" if Ajustes.movil and _pintura().a > 0.0 else avatar, null, _pintura())
 	add_child(modelo)
 	if circuito:
 		_postura(1.0)
@@ -471,7 +471,8 @@ func _postura(dt: float) -> void:
 	var ch := modelo.chasis
 	ch.rotation.z = lerpf(ch.rotation.z, _giro * clampf(rapidez() / 30.0, 0.0, 1.0) * 0.09, k)
 	ch.position.y = lerpf(ch.position.y, modelo.radio + (0.0 if en_suelo else 0.12) + (sin(_rodar * 1.7) * 0.012 if absf(rapidez()) > 3.0 else 0.0), k)
-	modelo.piloto.girar(_giro)
+	if modelo.piloto:
+		modelo.piloto.girar(_giro)
 	for i in 4:
 		var w := modelo.ruedas[i]
 		w.position.y = modelo.radio

@@ -5,6 +5,8 @@ class_name Ajustes
 # Carrera
 ## Circuito elegido. El número final cambia si se modifica un trazado: invalida los fantasmas antiguos
 static var circuito := "es_pla_1"
+## Paquete para teléfonos y tabletas, o «-- --movil» para probarlo en el ordenador
+static var movil := OS.has_feature("movil") or "--movil" in OS.get_cmdline_user_args()
 const VUELTAS := 3
 const CONTROLES_POR_VUELTA := 5
 

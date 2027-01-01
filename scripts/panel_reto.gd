@@ -26,6 +26,7 @@ var _izq: Array[Button] = []
 var _sel := 0
 var _caja: VBoxContainer
 var _resuelto := false
+var _rollo: ScrollContainer
 var _ok: Button
 
 func _ready() -> void:
@@ -60,21 +61,30 @@ func abrir(r: Dictionary, uso: String) -> void:
 	if rapido:
 		# Arriba, para no tapar el coche
 		centro.anchor_bottom = 0.0
-		centro.offset_top = 14
-		centro.offset_bottom = 244
+		centro.offset_top = 14 if not Ajustes.movil else 6
+		centro.offset_bottom = 244 if not Ajustes.movil else 206
 	add_child(centro)
 	var p := PanelContainer.new()
-	var est := ui.estilo(Color(Interfaz.AZUL, 0.94), 10, 24 if rapido else 32, 12 if rapido else 28)
+	var est := ui.estilo(Color(Interfaz.AZUL, 0.94), 10, 24 if rapido else 32, (12 if rapido else 28) if not Ajustes.movil else 10)
 	est.border_width_top = 6
 	est.border_color = col
 	p.add_theme_stylebox_override("panel", est)
-	p.custom_minimum_size.x = 630 if rapido else 760
+	p.custom_minimum_size.x = (630 if rapido else 760) if not Ajustes.movil else (700 if rapido else 800)
 	centro.add_child(p)
 	_caja = VBoxContainer.new()
-	_caja.add_theme_constant_override("separation", 8 if rapido else 14)
-	p.add_child(_caja)
+	_caja.add_theme_constant_override("separation", 8 if rapido or Ajustes.movil else 14)
+	_rollo = null
+	if Ajustes.movil and not rapido:
+		# Si no cabe, se desliza con el dedo
+		_rollo = ScrollContainer.new()
+		_rollo.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		p.add_child(_rollo)
+		_caja.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_rollo.add_child(_caja)
+	else:
+		p.add_child(_caja)
 	_caja.add_child(ui.texto("u_" + uso, 20, col.lightened(0.35)))
-	var q := ui.texto(r.pregunta, 28 if rapido else 30)
+	var q := ui.texto(r.pregunta, (28 if rapido else 30) if not Ajustes.movil else 25)
 	q.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_caja.add_child(q)
 	call("_" + r.tipo)
@@ -90,7 +100,17 @@ func cancelar() -> void:
 	activo = false
 	visible = false
 
+## Un dedo sobre una de las respuestas rápidas
+func tocar(p: Vector2) -> bool:
+	for i in _botones.size():
+		if _botones[i].get_global_rect().has_point(p):
+			_opcion(i)
+			return true
+	return false
+
 func _process(dt: float) -> void:
+	if _rollo and visible:
+		_rollo.custom_minimum_size.y = minf(_caja.get_combined_minimum_size().y, size.y - 40.0)
 	if not (activo and visible) or _resuelto:
 		return
 	_t += dt
@@ -166,7 +186,41 @@ func _calculo() -> void:
 	_caja.add_child(ui.texto("ayuda_calculo", 18, Color(1, 1, 1, 0.75)))
 	_ok = ui.boton("comprobar", _comprobar_calculo, true)
 	_caja.add_child(_ok)
-	_campo.grab_focus.call_deferred()
+	if Ajustes.movil:
+		_teclado()
+	else:
+		_campo.grab_focus.call_deferred()
+
+## Teclado numérico en pantalla
+func _teclado() -> void:
+	_campo.focus_mode = Control.FOCUS_NONE
+	_campo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var g := GridContainer.new()
+	g.columns = 7
+	g.add_theme_constant_override("h_separation", 6)
+	g.add_theme_constant_override("v_separation", 6)
+	for k in ["1", "2", "3", "4", "5", "6", "⌫", "7", "8", "9", "0", ",", "−", "C"]:
+		var b := Button.new()
+		b.text = k if k != "⌫" else "<"
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size.y = 52
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", 28)
+		b.pressed.connect(_cifra.bind(k))
+		g.add_child(b)
+	_caja.add_child(g)
+	_caja.move_child(g, _campo.get_index() + 1)
+
+func _cifra(k: String) -> void:
+	if _resuelto:
+		return
+	var t := _campo.text
+	match k:
+		"⌫": t = t.left(-1)
+		"C": t = ""
+		"−": t = t.trim_prefix("-") if t.begins_with("-") else "-" + t
+		_: t += k
+	_campo.text = t.left(_campo.max_length)
 
 func _comprobar_calculo() -> void:
 	var n = Contenido.numero(_campo.text)
@@ -309,3 +363,8 @@ func _resolver(bien: bool) -> void:
 	_caja.add_child(b)
 	ui.traducir()
 	b.grab_focus.call_deferred()
+	if _rollo:
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if is_instance_valid(b) and _rollo:
+			_rollo.ensure_control_visible(b)

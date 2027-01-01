@@ -36,6 +36,7 @@ var materia := ""
 var nivel := "bronce"
 var contenido: Contenido
 var reto := PanelReto.new()
+var mandos := Mandos.new()
 
 var _paso1: VBoxContainer
 var _paso2: VBoxContainer
@@ -86,7 +87,10 @@ func _ready() -> void:
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		c.visible = false
 		_raiz.add_child(c)
-	_hacer_hud()
+	if Ajustes.movil:
+		_hacer_hud_movil()
+	else:
+		_hacer_hud()
 	_hacer_menu()
 	reto.ui = self
 	_raiz.add_child(reto)
@@ -149,7 +153,7 @@ func boton(clave: String, accion: Callable, principal := false) -> Button:
 	var b := Button.new()
 	if principal:
 		b.add_theme_font_override("font", TITULAR)
-		b.add_theme_font_size_override("font_size", 38)
+		b.add_theme_font_size_override("font_size", 38 if not Ajustes.movil else 32)
 		b.add_theme_stylebox_override("normal", estilo(NARANJA, 6, 28, 6))
 		b.add_theme_stylebox_override("hover", estilo(NARANJA.lightened(0.15), 6, 28, 6))
 		b.add_theme_stylebox_override("pressed", estilo(NARANJA.darkened(0.15), 6, 28, 6))
@@ -214,16 +218,28 @@ func _opciones(v: Control, claves: Array, prefijo: String, destino: Dictionary, 
 		zona.add_child(b)
 	v.add_child(zona)
 
+## Pide un texto con el teclado del propio teléfono.
+func _pedir(campo: LineEdit, clave: String) -> void:
+	campo.focus_mode = Control.FOCUS_NONE
+	campo.virtual_keyboard_enabled = false
+	campo.gui_input.connect(func(e: InputEvent):
+		if e is InputEventMouseButton and not e.pressed and OS.has_feature("web"):
+			var r = JavaScriptBridge.eval("prompt(%s, %s)" % [JSON.stringify(Textos.t(clave)), JSON.stringify(campo.text)], true)
+			if r != null:
+				campo.text = str(r).strip_edges().left(campo.max_length)
+				opciones.emit())
+
 func _hacer_menu() -> void:
 	var fondo := Panel.new()
 	fondo.add_theme_stylebox_override("panel", estilo(Color(AZUL, 0.92), 0))
 	fondo.anchor_bottom = 1.0
-	fondo.offset_right = 500
+	fondo.offset_right = 500 if not Ajustes.movil else 476
 	_menu.add_child(fondo)
 	# Paso 1: piloto y vehículo
 	_paso1 = _columna()
-	_paso1.add_child(texto("ISLAND RACE", 76, Color.WHITE, TITULAR))
-	_paso1.add_child(texto("lema", 22, NARANJA))
+	_paso1.add_child(texto("ISLAND RACE", 44 if Ajustes.movil else 76, Color.WHITE, TITULAR))
+	if not Ajustes.movil:
+		_paso1.add_child(texto("lema", 22, NARANJA))
 	var rotulos := HBoxContainer.new()
 	var et_alias := texto("alias", 20, ARENA)
 	et_alias.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -232,6 +248,9 @@ func _hacer_menu() -> void:
 	et_clase.custom_minimum_size.x = 120
 	rotulos.add_child(et_clase)
 	_paso1.add_child(rotulos)
+	if Ajustes.movil:
+		_pedir(alias, "pide_alias")
+		_pedir(clase, "pide_clase")
 	alias.max_length = 14
 	alias.text_submitted.connect(func(_t): _ir_a(2))
 	var campos := HBoxContainer.new()
@@ -260,7 +279,7 @@ func _hacer_menu() -> void:
 		var b := Button.new()
 		b.toggle_mode = true
 		b.button_group = g
-		b.custom_minimum_size = Vector2(100, 92)
+		b.custom_minimum_size = Vector2(100, 66 if Ajustes.movil else 92)
 		b.expand_icon = true
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		for e in ["normal", "hover", "pressed", "hover_pressed"]:
@@ -271,7 +290,8 @@ func _hacer_menu() -> void:
 		_b_avatar[id] = b
 		rej.add_child(b)
 	_paso1.add_child(rej)
-	_paso1.add_child(texto("vehiculo", 20, ARENA))
+	if not Ajustes.movil:
+		_paso1.add_child(texto("vehiculo", 20, ARENA))
 	_opciones(_paso1, ModeloVehiculo.IDS, "v_", _b_vehiculo, func(k): vehiculo = k; _elegido())
 	var ficha := GridContainer.new()
 	ficha.columns = 4
@@ -288,22 +308,26 @@ func _hacer_menu() -> void:
 		_barras.append(ba)
 		ficha.add_child(ba)
 	_paso1.add_child(ficha)
-	_paso1.add_child(_hueco(2))
+	ficha.visible = not Ajustes.movil
 	_paso1.add_child(boton("siguiente", func(): _ir_a(2), true))
 	# Paso 2: materia, nivel y rival
 	_paso2 = _columna()
-	_paso2.add_child(texto("ISLAND RACE", 64, Color.WHITE, TITULAR))
+	if not Ajustes.movil:
+		_paso2.add_child(texto("ISLAND RACE", 64, Color.WHITE, TITULAR))
 	_subtitulo = texto("", 22, NARANJA)
 	_paso2.add_child(_subtitulo)
 	_opciones(_paso2, Circuito.IDS, "p_", _b_circuito, func(k): cambiar_circuito.emit(k), 3)
-	_paso2.add_child(texto("materia", 20, ARENA))
+	if not Ajustes.movil:
+		_paso2.add_child(texto("materia", 20, ARENA))
 	_lista_materias.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_lista_materias.item_selected.connect(func(i): materia = _lista_materias.get_item_text(i); opciones.emit())
 	_lista_materias.get_popup().add_theme_font_size_override("font_size", 22)
 	_paso2.add_child(_lista_materias)
-	_paso2.add_child(texto("nivel", 20, ARENA))
+	if not Ajustes.movil:
+		_paso2.add_child(texto("nivel", 20, ARENA))
 	_opciones(_paso2, Contenido.NIVELES, "n_", _b_nivel, func(k): nivel = k; buscar_marcas())
-	_paso2.add_child(texto("modo", 20, ARENA))
+	if not Ajustes.movil:
+		_paso2.add_child(texto("modo", 20, ARENA))
 	_opciones(_paso2, ["carrera", "crono"], "m_", _b_modo, func(k): modo = k; buscar_marcas(), 2)
 	_rotulo_rival = texto("rival", 20, ARENA)
 	_paso2.add_child(_rotulo_rival)
@@ -314,7 +338,6 @@ func _hacer_menu() -> void:
 	_lista_comp.get_popup().add_theme_font_size_override("font_size", 22)
 	_lista_comp.item_selected.connect(_bajar_companero)
 	_paso2.add_child(_lista_comp)
-	_paso2.add_child(_hueco(2))
 	_paso2.add_child(boton("correr", func(): correr.emit(), true))
 	var volver := boton("volver", func(): _ir_a(1))
 	var pie := HBoxContainer.new()
@@ -370,6 +393,7 @@ func _hacer_menu() -> void:
 	gra.offset_top = 24
 	gra.offset_bottom = 68
 	gra.focus_mode = Control.FOCUS_NONE
+	gra.visible = not Ajustes.movil
 	_menu.add_child(gra)
 	var cred := texto("creditos", 15, Color(1, 1, 1, 0.85))
 	cred.add_theme_constant_override("outline_size", 5)
@@ -381,16 +405,29 @@ func _hacer_menu() -> void:
 	cred.offset_bottom = -8
 	cred.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_menu.add_child(cred)
+	if Ajustes.movil:
+		# Zona segura y botones de un dedo de alto
+		for v in [_paso1, _paso2]:
+			v.offset_left = 28
+			v.offset_right = 452
+			v.offset_top = 6
+			v.offset_bottom = -6
+			v.add_theme_constant_override("separation", 6)
+		for b in [idi, son]:
+			b.offset_top = 14
+			b.offset_bottom = 60
 
 func _ir_a(paso: int) -> void:
 	_paso1.visible = paso == 1
 	_paso2.visible = paso == 2
-	_ayuda.visible = paso == 2
+	_ayuda.visible = paso == 2 and not Ajustes.movil
 	opciones.emit()
 	if paso == 1:
-		alias.grab_focus()
+		if not Ajustes.movil:
+			alias.grab_focus()
 	else:
-		_lista_materias.grab_focus()
+		if not Ajustes.movil:
+			_lista_materias.grab_focus()
 		buscar_marcas()
 		revisar_clase()
 
@@ -412,7 +449,7 @@ func con_enlace() -> void:
 ## Rellena la lista de compañeros con marca en el vehículo y nivel elegidos.
 func buscar_marcas() -> void:
 	con_enlace()
-	_rotulo_rival.visible = modo == "crono"
+	_rotulo_rival.visible = modo == "crono" and not Ajustes.movil
 	_b_rival["mejor"].get_parent().visible = modo == "crono"
 	_lista_comp.visible = modo == "crono" and rival == "companero"
 	companero = {}
@@ -482,7 +519,7 @@ func _ver_clasificacion() -> void:
 	_abrir_panel("clasificacion", 900)
 	_caja.add_child(texto("%s · %s · %s" % [Textos.t("p_" + Ajustes.circuito), Textos.t("v_" + vehiculo), Textos.t("n_" + nivel)], 22, NARANJA))
 	var zona := HBoxContainer.new()
-	zona.custom_minimum_size.y = 330
+	zona.custom_minimum_size.y = 330 if not Ajustes.movil else 250
 	zona.add_theme_constant_override("separation", 36)
 	_caja.add_child(zona)
 	var b := boton("volver", func(): _panel.visible = false; _menu.visible = true, true)
@@ -692,6 +729,51 @@ func _hacer_hud() -> void:
 		_hud.add_child(l)
 		_l[q[0]] = l
 
+## Marcador para teléfono: datos arriba, estado en el centro y los mandos en las esquinas.
+func _hacer_hud_movil() -> void:
+	var a := _placa(Control.PRESET_TOP_LEFT, Rect2(14, 12, 244, 70))
+	_en(a, texto("vuelta", 15, ARENA), Rect2(14, 4, 80, 20))
+	_en(a, texto("tiempo", 15, ARENA), Rect2(88, 4, 120, 20))
+	_l.vuelta = texto("1/3", 36, Color.WHITE, TITULAR)
+	_en(a, _l.vuelta, Rect2(14, 20, 70, 46))
+	_l.tiempo = texto("0:00,000", 36, Color.WHITE, TITULAR)
+	_en(a, _l.tiempo, Rect2(88, 20, 150, 46))
+	_placa_puesto = _placa(Control.PRESET_TOP_LEFT, Rect2(14, 88, 126, 58))
+	_l.puesto = texto("", 44, Color.WHITE, TITULAR)
+	_en(_placa_puesto, _l.puesto, Rect2(14, -2, 60, 56))
+	_l.de = texto("", 24, ARENA)
+	_en(_placa_puesto, _l.de, Rect2(72, 18, 50, 32))
+	var b := _placa(Control.PRESET_CENTER_BOTTOM, Rect2(-122, -56, 244, 46))
+	barra(_salud, Color("7fc05a"))
+	_en(b, _salud, Rect2(14, 17, 96, 12))
+	_l.vel = texto("0", 36, Color.WHITE, TITULAR)
+	_en(b, _l.vel, Rect2(112, -3, 66, 46), HORIZONTAL_ALIGNMENT_RIGHT)
+	_en(b, texto("km/h", 18, ARENA), Rect2(184, 15, 50, 24))
+	barra(_turbo, Circuito.VIOLETA)
+	_en(b, _turbo, Rect2(14, 33, 96, 5))
+	minimapa.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	minimapa.size = Vector2(126, 126)
+	minimapa.offset_left = -142
+	minimapa.offset_right = -16
+	minimapa.offset_top = 10
+	minimapa.offset_bottom = 136
+	minimapa.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(minimapa)
+	for q in [["dif", 30, 14, 40], ["aviso", 32, 148, 44], ["cuenta", 150, 110, 180]]:
+		var l := texto("", q[1], Color.WHITE, TITULAR)
+		l.set_anchors_preset(Control.PRESET_CENTER_TOP)
+		l.offset_left = -330
+		l.offset_right = 330
+		l.offset_top = q[2]
+		l.offset_bottom = q[2] + q[3]
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.add_theme_constant_override("outline_size", 12)
+		l.add_theme_color_override("font_outline_color", Color(AZUL, 0.9))
+		_hud.add_child(l)
+		_l[q[0]] = l
+	mandos.reto = reto
+	_hud.add_child(mandos)
+
 ## El mismo rayo que se ve dentro de los aros.
 func _rayo(p: Panel) -> void:
 	var pts := PackedVector2Array([Vector2(13, 4), Vector2(6, 17), Vector2(11, 17), Vector2(9, 27), Vector2(18, 12), Vector2(12.5, 12), Vector2(17, 4)])
@@ -722,6 +804,7 @@ func pintar(vuelta: int, t: float, v: Vehiculo) -> void:
 			_bidones[i].add_theme_stylebox_override("panel", estilo(Circuito.VIOLETA if lleno else Color(0, 0, 0, 0.45), 5, 0, 0))
 	_turbo.value = v.t_turbo / Ajustes.TURBO_DURACION * 100.0
 	_turbo.visible = v.t_turbo > 0.0
+	mandos.cargas = v.bidones
 
 func posicion(p: int, de: int) -> void:
 	if p <= 0 or _l.puesto.text == "%dº" % p:
@@ -767,13 +850,13 @@ func _abrir_panel(titulo: String, ancho := 460, a_un_lado := false) -> void:
 		centro.anchor_right = 0.64
 	_panel.add_child(centro)
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", estilo(Color(AZUL, 0.96), 10, 40, 24))
-	p.custom_minimum_size.x = ancho
+	p.add_theme_stylebox_override("panel", estilo(Color(AZUL, 0.96), 10, 40 if not Ajustes.movil else 26, 24 if not Ajustes.movil else 10))
+	p.custom_minimum_size.x = ancho if not Ajustes.movil else mini(ancho, 560 if a_un_lado else 800)
 	centro.add_child(p)
 	_caja = VBoxContainer.new()
-	_caja.add_theme_constant_override("separation", 9)
+	_caja.add_theme_constant_override("separation", 9 if not Ajustes.movil else 4)
 	p.add_child(_caja)
-	_caja.add_child(texto(titulo, 60, Color.WHITE, TITULAR))
+	_caja.add_child(texto(titulo, 60 if not Ajustes.movil else 36, Color.WHITE, TITULAR))
 	_panel.visible = true
 
 func _fila(clave: String, valor: String, col := Color.WHITE) -> void:
@@ -806,18 +889,19 @@ static func solucion(r: Dictionary) -> String:
 func resultado(d: Dictionary) -> void:
 	_abrir_panel("meta", 700, true)
 	var fila := HBoxContainer.new()
-	fila.add_theme_constant_override("separation", 40)
+	fila.add_theme_constant_override("separation", 40 if not Ajustes.movil else 24)
 	_caja.add_child(fila)
 	var cifras := [["posicion", "%dº" % d.puesto, Color("ffd75a") if d.puesto <= 3 else Color.WHITE]] if d.puesto > 0 else []
 	for q in cifras + [["tiempo", Textos.tiempo(d.tiempo), Color.WHITE], ["p_pista", "%d" % d.pista, NARANJA], ["p_saber", "%d" % d.saber if d.saber >= 0 else "–", Color("9be36b")]]:
 		var v := VBoxContainer.new()
 		v.add_theme_constant_override("separation", -4)
 		v.add_child(texto(q[0], 20, ARENA))
-		v.add_child(texto(q[1], 58, q[2], TITULAR))
+		v.add_child(texto(q[1], 58 if not Ajustes.movil else 40, q[2], TITULAR))
 		fila.add_child(v)
 	if d.record:
 		_caja.add_child(texto("record", 26, Color("9be36b")))
-	_fila("mejor_vuelta", Textos.tiempo(d.vuelta))
+	if not Ajustes.movil:
+		_fila("mejor_vuelta", Textos.tiempo(d.vuelta))
 	_fila("tu_mejor", Textos.tiempo(d.marca))
 	if d.rival != "":
 		_fila(Textos.t("contra") + " " + d.rival, Textos.diferencia(d.dif), Color("9be36b") if d.dif < 0.0 else Color("ff9a7a"))
@@ -845,15 +929,25 @@ func resultado(d: Dictionary) -> void:
 		envio(_id_envio, "enviando" if codigo() != "" else "sin_clase")
 	if not d.fallos.is_empty():
 		_caja.add_child(texto("repasa", 22, NARANJA))
-		var lista := _lista_desplazable(mini(d.fallos.size() * 88, 112))
+		var lista := _lista_desplazable(mini(d.fallos.size() * 88, 112 if not Ajustes.movil else 62))
 		for r in d.fallos:
 			for q in [[r.pregunta, 20, Color.WHITE], [solucion(r) + ("" if r.explicacion == "" else ". " + r.explicacion), 19, ARENA]]:
 				var l := texto(q[0], q[1], q[2])
 				l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				lista.add_child(l)
 	var b := boton("repetir", func(): repetir.emit(), true)
-	_caja.add_child(b)
-	_caja.add_child(boton("menu", func(): ir_al_menu.emit()))
+	var me := boton("menu", func(): ir_al_menu.emit())
+	if Ajustes.movil:
+		var pie := HBoxContainer.new()
+		pie.add_theme_constant_override("separation", 8)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		me.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pie.add_child(me)
+		pie.add_child(b)
+		_caja.add_child(pie)
+	else:
+		_caja.add_child(b)
+		_caja.add_child(me)
 	traducir()
 	b.grab_focus()
 

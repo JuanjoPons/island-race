@@ -1,8 +1,14 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="es">
 	<head>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<meta name="apple-mobile-web-app-capable" content="yes">
+		<meta name="mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-status-bar-style" content="black">
+		<meta name="apple-mobile-web-app-title" content="Island Race">
+		<meta name="theme-color" content="#0b3247">
+		<link rel="manifest" href="manifest.json">
 		<title>Island Race</title>
 		<style>
 html, body, #canvas {
@@ -20,6 +26,41 @@ body {
 
 #canvas {
 	display: block;
+}
+
+body.movil {
+	position: fixed;
+	inset: 0;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+	-webkit-tap-highlight-color: transparent;
+}
+
+#gira {
+	display: none;
+	position: fixed;
+	inset: 0;
+	z-index: 10;
+	background: #0b3247;
+	color: #f3e6c8;
+	font: 600 22px/1.5 system-ui, sans-serif;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	text-align: center;
+	padding: 24px;
+}
+
+#gira svg {
+	width: 96px;
+	margin-bottom: 20px;
+}
+
+@media (orientation: portrait) {
+	body.movil #gira {
+		display: flex;
+	}
 }
 
 #canvas:focus {
@@ -103,6 +144,11 @@ body {
 			Your browser does not support JavaScript.
 		</noscript>
 
+		<div id="gira">
+			<svg viewBox="0 0 96 96" fill="none" stroke="#ff7a1a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="42" width="72" height="40" rx="6"/><path d="M40 14c22-4 40 6 44 22M84 36l6-12M84 36l-13-5"/></svg>
+			<div>Gira el móvil para jugar<br><span lang="ca">Gira el mòbil per jugar</span></div>
+		</div>
+
 		<div id="status">
 			<img id="status-splash" class="show-image--false fullsize--true use-filter--true" src="index.png" alt="">
 			<progress id="status-progress"></progress>
@@ -111,8 +157,21 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"mainPack":"index.pck?v=cb38bb82","args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck?v=cb38bb82":37524080,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"mainPack":"index.pck?v=a99816e4","args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck?v=a99816e4":37535948,"movil.pck?v=c54593a8":13218300,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
+// Teléfonos y tabletas usan un paquete más ligero con mandos táctiles. ?movil y ?pc lo fuerzan.
+const MOVIL = /[?&]movil/.test(location.search) || (matchMedia('(pointer: coarse)').matches && !/[?&]pc/.test(location.search));
+if (MOVIL) {
+	GODOT_CONFIG.mainPack = 'movil.pck?v=c54593a8';
+	document.body.classList.add('movil');
+	const llenar = () => {
+		const r = document.documentElement;
+		if (document.fullscreenElement || !r.requestFullscreen || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) return;
+		r.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {});
+	};
+	document.addEventListener('touchend', llenar, { passive: true });
+	document.addEventListener('contextmenu', (e) => e.preventDefault());
+}
 const engine = new Engine(GODOT_CONFIG);
 
 (function () {

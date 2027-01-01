@@ -48,8 +48,14 @@ func _init(tipo := "buggy", avatar := "nora", fantasma: Material = null, color :
 	m_luz.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
 	for par in [[pintura, m_pint], [mate, m_mate], [luces, m_luz]]:
 		_nodo(chasis, par[0].malla(fantasma if fantasma else par[1]), fantasma != null)
-	piloto = Avatar.new(avatar, fantasma, tipo)
-	chasis.add_child(piloto)
+	if avatar != "":
+		piloto = Avatar.new(avatar, fantasma, tipo)
+		chasis.add_child(piloto)
+	else:
+		# Piloto esquemático, para los rivales en el móvil
+		var b := ConstructorMalla.new()
+		_monigote(b, color.darkened(0.3))
+		_nodo(chasis, b.malla(m_mate), false)
 	var rueda := _rueda(fantasma if fantasma else m_mate)
 	var rep := _nodo(chasis, rueda, fantasma != null)
 	match tipo:
@@ -65,6 +71,11 @@ func _init(tipo := "buggy", avatar := "nora", fantasma: Material = null, color :
 			_nodo(eje, rueda, fantasma != null)
 			ruedas.append(eje)
 
+func _monigote(b: ConstructorMalla, traje: Color) -> void:
+	var a: Vector3 = _d.asiento
+	b.bola(a + Vector3(0, 0.45, 0.1), Vector3(0.25, 0.34, 0.18), traje, 3, 0.0, 4, 6)
+	b.bola(a + Vector3(0, 0.95, 0.05), Vector3(0.17, 0.19, 0.19), traje.lightened(0.15), 4, 0.0, 5, 8)
+
 ## Coche de una sola pieza, con un piloto esquemático, para verlo de lejos.
 static func silueta(tipo: String, color: Color, traje: Color) -> Mesh:
 	var m := ModeloVehiculo.new("", "")
@@ -76,9 +87,7 @@ static func silueta(tipo: String, color: Color, traje: Color) -> Mesh:
 		"buggy": m._buggy(b, b, b)
 		"4x4": m._todoterreno(b, b, b)
 		"pickup": m._pickup(b, b, b)
-	var a: Vector3 = m._d.asiento
-	b.bola(a + Vector3(0, 0.45, 0.1), Vector3(0.25, 0.34, 0.18), traje, 3, 0.0, 4, 6)
-	b.bola(a + Vector3(0, 0.95, 0.05), Vector3(0.17, 0.19, 0.19), traje.lightened(0.15), 4, 0.0, 5, 8)
+	m._monigote(b, traje)
 	for z in m._d.ejes:
 		for x in [-m._d.via, m._d.via]:
 			b.tubo(Vector3(x - 0.19, 0, z), Vector3(x + 0.19, 0, z), m.radio, m.radio, Color("2b2421"), 12)

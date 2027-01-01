@@ -22,7 +22,7 @@ var _cartel := Label3D.new()
 func preparar(c: Circuito) -> void:
 	super(c)
 	for p in _polvo:
-		p.amount = 12
+		p.amount = 12 if not Ajustes.movil else 6
 	_cartel.text = Avatar.FICHAS[avatar][0]
 	_cartel.font = preload("res://fuentes/barlow-condensed-latin-600-normal.woff2")
 	_cartel.font_size = 64

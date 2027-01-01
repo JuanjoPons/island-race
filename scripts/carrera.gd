@@ -58,6 +58,13 @@ func _ready() -> void:
 	ui.enlace = enlace
 	ui.reto.contenido = contenido
 	_cargar_opciones()
+	if Ajustes.movil:
+		calidad = "movil"
+		get_window().content_scale_size = Vector2i(900, 480)
+		_aligerar()
+		ui.mandos.turbo.connect(_pedir_turbo)
+		ui.mandos.rescate.connect(_pedir_rescate)
+		ui.mandos.pausa.connect(_pausar)
 	if _args.has("ligero"):
 		calidad = "ligera"
 	if _args.has("circuito"):
@@ -193,7 +200,7 @@ func _ambiente() -> void:
 	sol.rotation_degrees = circuito.luz.sol_ligero
 	sol.light_color = circuito.luz.color_ligero
 	sol.light_energy = 0.95
-	sol.shadow_enabled = true
+	sol.shadow_enabled = not Ajustes.movil or escalon < 2
 	sol.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sol.directional_shadow_max_distance = 75.0
 	sol.shadow_blur = 0.8
@@ -224,11 +231,42 @@ func _recargar() -> void:
 	Detalle.activo = calidad == "auto" or calidad == "alta"
 	get_tree().reload_current_scene()
 
+## Ajuste para teléfonos: 0 normal, 1 menos resolución, 2 sin sombras, 3 la mitad de rivales
+static var escalon := 0
+func _aligerar() -> void:
+	var v := get_viewport()
+	# Una pantalla de teléfono tiene más puntos de los que se aprecian en movimiento
+	v.scaling_3d_scale = clampf((660.0 if escalon == 0 else 480.0) / maxf(get_window().size.y, 1.0), 0.3, 1.0)
+	v.msaa_3d = Viewport.MSAA_2X if escalon < 2 else Viewport.MSAA_DISABLED
+	sol.shadow_enabled = escalon < 2
+
+func _medir_movil(dt: float) -> void:
+	if estado != CARRERA or dt > 1.0:
+		_t_fps = -2.0
+		_n_fps = 0
+		return
+	_t_fps += dt
+	if _t_fps <= 0.0:
+		return
+	_n_fps += 1
+	if _t_fps >= 4.0:
+		if _n_fps / _t_fps < 27.0 and escalon < 3:
+			escalon += 1
+			_aligerar()
+			_guardar_opciones()
+			_t_fps = -1.0
+		else:
+			_t_fps = 0.0
+		_n_fps = 0
+
 ## Mide la fluidez en el navegador por tramos de 5 s; por debajo de 24 imágenes por segundo, aligera al volver al menú
 func _medir() -> void:
 	var ahora := Time.get_ticks_usec()
 	var dt := (ahora - _reloj) / 1e6
 	_reloj = ahora
+	if Ajustes.movil:
+		_medir_movil(dt)
+		return
 	# Un hueco de varios segundos es una pestaña oculta, no lentitud
 	if calidad != "auto" or not OS.has_feature("web") or estado == CARGA or dt > 3.0:
 		return
@@ -353,6 +391,8 @@ func iniciar() -> void:
 ## Los otros siete pilotos. Se crean la primera vez y cambian si el jugador elige a otro.
 func _parrilla() -> void:
 	var quienes := Avatar.IDS.filter(func(a): return a != ui.avatar)
+	if Ajustes.movil and escalon >= 3:
+		quienes = [quienes[0], quienes[2], quienes[4], quienes[6]]
 	for r in rivales.duplicate():
 		if not r.avatar in quienes:
 			rivales.erase(r)
@@ -369,7 +409,7 @@ func _parrilla() -> void:
 	rivales.sort_custom(func(a, b): return Avatar.IDS.find(a.avatar) < Avatar.IDS.find(b.avatar))
 	rivales.shuffle()
 	for i in rivales.size():
-		rivales[i].empezar(i, randi(), 0.12 - 0.045 * i)
+		rivales[i].empezar(i, randi(), 0.12 - 0.045 * i * 6.0 / (rivales.size() - 1))
 	coche.a_la_salida(rivales.size())
 	coches = [coche] + rivales
 	puesto = coches.size()
@@ -432,25 +472,35 @@ func _reanudar() -> void:
 	ui.reto.visible = ui.reto.activo
 	ui.cerrar_panel()
 
+func _pausar() -> void:
+	if estado == CARRERA or estado == CUENTA:
+		_previo = estado
+		estado = PAUSA
+		ui.reto.visible = false
+		ui.mandos.soltar()
+		ui.pausa()
+	elif estado == PAUSA:
+		_reanudar()
+
+func _pedir_turbo() -> void:
+	if estado == CARRERA and not ui.reto.activo and coche.bidones > 0 and coche.t_turbo <= 0.0 and coche.t_averia <= 0.0 and coche.t_rescate <= 0.0:
+		_turbo_usado = true
+		_preguntar("turbo")
+
+func _pedir_rescate() -> void:
+	if estado == CARRERA and not ui.reto.activo:
+		coche.pedir_rescate()
+
 func _unhandled_input(e: InputEvent) -> void:
 	if not (e is InputEventKey and e.pressed and not e.echo):
 		return
 	match e.physical_keycode:
 		KEY_ESCAPE, KEY_P:
-			if estado == CARRERA or estado == CUENTA:
-				_previo = estado
-				estado = PAUSA
-				ui.reto.visible = false
-				ui.pausa()
-			elif estado == PAUSA:
-				_reanudar()
+			_pausar()
 		KEY_SPACE:
-			if estado == CARRERA and not ui.reto.activo and coche.bidones > 0 and coche.t_turbo <= 0.0 and coche.t_averia <= 0.0 and coche.t_rescate <= 0.0:
-				_turbo_usado = true
-				_preguntar("turbo")
+			_pedir_turbo()
 		KEY_R:
-			if estado == CARRERA and not ui.reto.activo:
-				coche.pedir_rescate()
+			_pedir_rescate()
 		KEY_M:
 			_cambiar_sonido()
 
@@ -492,6 +542,10 @@ func _physics_process(dt: float) -> void:
 			gas = _tecla([KEY_UP, KEY_W])
 			var freno := _tecla([KEY_DOWN, KEY_S])
 			var giro := _tecla([KEY_RIGHT, KEY_D]) - _tecla([KEY_LEFT, KEY_A])
+			if Ajustes.movil:
+				gas = maxf(gas, ui.mandos.gas)
+				freno = maxf(freno, ui.mandos.freno)
+				giro = clampf(giro + ui.mandos.giro, -1.0, 1.0)
 			if piloto > 0.0:
 				var o := Piloto.decidir(coche, circuito, piloto)
 				gas = o[0]
@@ -537,6 +591,8 @@ func _physics_process(dt: float) -> void:
 	if estado != CARGA and estado != MENU:
 		ui.pintar(clampi(floori(coche.avance / circuito.largo) + 1, 1, Ajustes.VUELTAS), tiempo, coche)
 		ui.posicion(puesto, coches.size())
+	if Ajustes.movil:
+		ui.mandos.visible = (estado == CARRERA or estado == CUENTA) and not (ui.reto.activo and not ui.reto.rapido)
 	sonido.cercano(get_physics_process_delta_time(), _mas_cerca(), estado == CARRERA or estado == CUENTA)
 	var leyendo: bool = ui.reto.activo or estado == PAUSA or estado == INCIDENCIA
 	sonido.mezclar(get_physics_process_delta_time(), coche, 1.0 if coche.t_turbo > 0.0 else gas, estado == CARRERA or estado == CUENTA or estado == FIN,
@@ -612,7 +668,7 @@ func _preparar_envio() -> bool:
 
 func _carrera_actual() -> Dictionary:
 	return {"clase": ui.codigo(), "alias": _alias(), "avatar": ui.avatar, "vehiculo": ui.vehiculo, "nivel": ui.nivel, "materia": ui.materia,
-		"circuito": Ajustes.circuito, "tiempo": snappedf(tiempo, 0.001), "vuelta": snappedf(mejor_vuelta, 0.001), "pista": _final.pista, "saber": _final.saber,
+		"circuito": Ajustes.circuito, "tiempo": snappedf(tiempo, 0.001), "vuelta": snappedf(mejor_vuelta, 0.001), "pista": _final.pista, "saber": _final.saber, "puesto": puesto, "dispositivo": "móvil" if Ajustes.movil else "ordenador",
 		"id": _final.id, "parciales": Array(grabacion.parciales).map(func(x): return snappedf(x, 0.001)), "fantasma": Fantasma.empaquetar(grabacion.marcas),
 		"respuestas": _respuestas.map(func(f): return {"id": f.id, "materia": f.materia, "area": f.area, "nivel": f.nivel, "tipo": f.tipo, "uso": f.uso,
 			"pregunta": f.pregunta, "acierto": f.acierto, "segundos": f.segundos})}
@@ -817,6 +873,9 @@ func _sentido(dt: float) -> void:
 
 func _process(dt: float) -> void:
 	_medir()
+	# Teléfono en vertical: la carrera espera
+	if Ajustes.movil and estado == CARRERA and get_window().size.x < get_window().size.y:
+		_pausar()
 	if estado == CARGA:
 		return
 	if estado == MENU:
@@ -840,7 +899,7 @@ func _camara_fija(lejos: float, vaiven: float) -> void:
 	camara.position = p
 	camara.h_offset = 0.0
 	camara.look_at(c + Vector3(0, 0.95, 0))
-	camara.h_offset = -1.5 * lejos / 6.6
+	camara.h_offset = (-1.5 if not Ajustes.movil else -1.9) * lejos / 6.6
 
 func _camara(dt: float) -> void:
 	var v := coche.rapidez()
@@ -888,6 +947,7 @@ func _cargar_opciones() -> void:
 		var ci: String = c.get_value("juego", "circuito", "es_pla_1")
 		Ajustes.circuito = ci if ci in Circuito.IDS else "es_pla_1"
 		calidad = c.get_value("juego", "calidad", "auto")
+		escalon = clampi(c.get_value("juego", "escalon", 0), 0, 3)
 		sonido.modo = clampi(c.get_value("juego", "sonido_modo", 0), 0, 2)
 		ui.modo_sonido(sonido.modo)
 
@@ -898,6 +958,7 @@ func _guardar_opciones() -> void:
 	c.set_value("juego", "clase", ui.clase.text)
 	c.set_value("juego", "rival", ui.rival)
 	c.set_value("juego", "modo", ui.modo)
+	c.set_value("juego", "escalon", escalon)
 	c.set_value("juego", "materia", ui.materia)
 	c.set_value("juego", "avatar", ui.avatar)
 	c.set_value("juego", "vehiculo", ui.vehiculo)

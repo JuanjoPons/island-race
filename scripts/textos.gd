@@ -20,6 +20,15 @@ const T := {
 	"siguiente": ["SIGUIENTE", "SEGÜENT"],
 	"volver": ["Volver", "Tornar"],
 	"materia": ["Materia", "Matèria"],
+	"b_gas": ["GAS", "GAS"],
+	"b_freno": ["FRENO", "FRE"],
+	"b_turbo": ["TURBO", "TURBO"],
+	"bidon_m": ["Turbo cargado: toca TURBO y acierta", "Turbo carregat: toca TURBO i encerta"],
+	"ayuda_num_m": ["Toca la respuesta", "Toca la resposta"],
+	"ayuda_orden_m": ["Toca los pasos en orden. Toca uno ya elegido para quitarlo", "Toca les passes en ordre. Toca'n una de triada per llevar-la"],
+	"ayuda_pareja_m": ["Elige a la izquierda y toca su pareja a la derecha", "Tria a l'esquerra i toca la seva parella a la dreta"],
+	"pide_alias": ["Alias (un apodo, no tu nombre real)", "Àlies (un malnom, no el teu nom real)"],
+	"pide_clase": ["Código de clase", "Codi de classe"],
 	"modo": ["Modo", "Mode"],
 	"m_carrera": ["Con rivales", "Amb rivals"],
 	"m_crono": ["Contrarreloj", "Contrarellotge"],
@@ -135,6 +144,8 @@ const T := {
 }
 
 func t(clave: String) -> String:
+	if Ajustes.movil and T.has(clave + "_m"):
+		clave += "_m"
 	return T[clave][idioma]
 
 func cambiar() -> void:

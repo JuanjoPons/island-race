@@ -55,7 +55,7 @@ func _nuevo(n: String, ext: String, bucle: bool) -> AudioStreamPlayer:
 	return p
 
 func _input(e: InputEvent) -> void:
-	if (e is InputEventKey or e is InputEventMouseButton) and e.is_pressed():
+	if (e is InputEventKey or e is InputEventMouseButton or e is InputEventScreenTouch) and e.is_pressed():
 		_despierto = true
 
 ## Un sonido suelto: volumen en decibelios y tono
