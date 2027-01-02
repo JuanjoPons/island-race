@@ -157,12 +157,12 @@ body.movil {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"mainPack":"index.pck?v=a99816e4","args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck?v=a99816e4":37535948,"movil.pck?v=c54593a8":13218300,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"mainPack":"index.pck?v=caaed769","args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck?v=caaed769":37555576,"movil.pck?v=c64e054a":13237928,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 // Teléfonos y tabletas usan un paquete más ligero con mandos táctiles. ?movil y ?pc lo fuerzan.
 const MOVIL = /[?&]movil/.test(location.search) || (matchMedia('(pointer: coarse)').matches && !/[?&]pc/.test(location.search));
 if (MOVIL) {
-	GODOT_CONFIG.mainPack = 'movil.pck?v=c54593a8';
+	GODOT_CONFIG.mainPack = 'movil.pck?v=c64e054a';
 	document.body.classList.add('movil');
 	const llenar = () => {
 		const r = document.documentElement;
